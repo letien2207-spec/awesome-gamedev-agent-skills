@@ -4,6 +4,11 @@ const LEVELS = [
     name: 'Rừng Động Vật',
     sub: 'Động vật & đồ ăn',
     monster: 'slime',
+    tips: [
+      'Dùng "a" trước phụ âm (a cat), "an" trước nguyên âm a, e, i, o, u (an apple).',
+      'Động từ "to be": I am · He/She/It is · You/We/They are.',
+      'Số nhiều thường thêm -s: cat → cats, dog → dogs.',
+    ],
     words: [
       ['cat', 'con mèo'], ['dog', 'con chó'], ['bird', 'con chim'], ['fish', 'con cá'],
       ['apple', 'quả táo'], ['bread', 'bánh mì'], ['milk', 'sữa'], ['water', 'nước'],
@@ -21,6 +26,11 @@ const LEVELS = [
     name: 'Làng Thường Ngày',
     sub: 'Động từ hằng ngày',
     monster: 'bat',
+    tips: [
+      'Hiện tại đơn: He/She/It + động từ thêm -s/-es (he goes, she plays).',
+      'Quá khứ đơn: thường thêm -ed (watch → watched); có từ bất quy tắc (eat → ate).',
+      'Hiện tại tiếp diễn: am/is/are + V-ing (She is reading now).',
+    ],
     words: [
       ['wake up', 'thức dậy'], ['eat', 'ăn'], ['drink', 'uống'], ['sleep', 'ngủ'],
       ['study', 'học'], ['play', 'chơi'], ['run', 'chạy'], ['read', 'đọc'],
@@ -38,6 +48,11 @@ const LEVELS = [
     name: 'Hang Tính Từ',
     sub: 'Tính từ & du lịch',
     monster: 'ghost',
+    tips: [
+      'So sánh hơn: tính từ ngắn + -er + than (heavier than); dài thì more + tính từ.',
+      'So sánh nhất: the + tính từ -est (the smartest) hoặc the most + tính từ dài.',
+      'Câu điều kiện loại 1: If + hiện tại đơn, will + động từ (If it rains, we will stay home).',
+    ],
     words: [
       ['big', 'to, lớn'], ['small', 'nhỏ'], ['hot', 'nóng'], ['cold', 'lạnh'],
       ['happy', 'vui vẻ'], ['sad', 'buồn'], ['fast', 'nhanh'], ['slow', 'chậm'],
