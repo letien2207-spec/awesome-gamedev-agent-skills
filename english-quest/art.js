@@ -22,7 +22,7 @@ const ART = (() => {
 
   function cv(w, h) {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const x = c.getContext('2d'); x.imageSmoothingEnabled = false; return [c, x];
+    const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingEnabled = false; return [c, x];
   }
   const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
   const dith = (x, y) => BAYER[y & 3][x & 3] / 16 - 0.5;
