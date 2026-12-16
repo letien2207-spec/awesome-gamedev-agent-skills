@@ -10,6 +10,10 @@
 - Liberated Pixel Cup (LPC). Tác giả: bluecarrot16, Johannes Sjölund (wulax), Stephen Challener (Redshrike).
 - Giấy phép: OGA-BY 3.0 / CC-BY-SA 3.0 / GPL 3.0. Chi tiết: `assets/chars/skeleton-credits.txt`.
 - https://opengameart.org/content/lpc-skeleton
+- Cây rìu bộ xương cầm: bluecarrot16, Pierre Vigier (pvigier), Tuomo Untinen (reemax), Johannes Sjölund (wulax), Inboxninja
+  — CC-BY-SA 3.0 — https://opengameart.org/content/lpc-hand-tools
+- Ghép bằng Universal LPC Spritesheet Character Generator:
+  https://github.com/LiberatedPixelCup/Universal-LPC-Spritesheet-Character-Generator
 
 ## Kiếm — `assets/swords/`
 - **TTRPG Legacy [Swords]** của **Ddant1100** — https://ddant1100.itch.io
