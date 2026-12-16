@@ -572,6 +572,7 @@ const ART = (() => {
     return c;
   }
   const monTop = (k) => MON[k].top;
+  const monBot = (k) => { const r = MON[k].rows; for (let j = 15; j >= 0; j--) if (/[^.]/.test(r[j])) return j + 1; return 16; };
   function heart() {
     const [c, x] = cv(9, 8);
     ['.KK...KK.', 'KrrK.KrrK', 'KrwrKrrrK', 'KrrrrrrrK', '.KrrrrrK.', '..KrrrK..', '...KrK...', '....K....']
@@ -772,6 +773,67 @@ const ART = (() => {
     return { canvas: c, mask };
   }
 
+  // ---- Nền trận đánh nhìn ngang 320x110: trời, núi/đồi, hàng cây, mặt đất ----
+  // o: { sky:[trên, dưới], hills, mountains, water, wall, moon, trees:[canvas], ground:'grass'|'rock'|'castle' }
+  function sideBg(o) {
+    const w = 320, h = 110, GY = 84, [c, x] = cv(w, h);
+    const rgb = (s) => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
+    const mix = (a, b, f) => '#' + a.map((v, i) => Math.round(v + (b[i] - v) * f).toString(16).padStart(2, '0')).join('');
+    const top = rgb(o.sky[0]), bot = rgb(o.sky[1]);
+    for (let y = 0; y < GY; y++) for (let X = 0; X < w; X++) {
+      const f = Math.max(0, Math.min(1, y / GY + dith(X, y) * 0.1));
+      P(x, mix(top, bot, Math.round(f * 6) / 6), X, y);
+    }
+    if (o.moon) {
+      for (let j = -9; j <= 9; j++) for (let i = -9; i <= 9; i++) if (i * i + j * j <= 81) P(x, (i + 3) ** 2 + (j + 2) ** 2 < 10 || (i - 4) ** 2 + (j - 3) ** 2 < 5 ? '#d6d2b0' : '#f4f1d0', 262 + i, 20 + j);
+      for (let k = 0; k < 40; k++) P(x, '#e8e4ff', hash(k, 1, 71) * w | 0, hash(k, 2, 71) * 50 | 0);
+    } else {
+      for (let k = 0; k < 4; k++) {                                  // mây
+        const cx = 30 + k * 80 + (hash(k, 3, 72) * 30 | 0), cy = 12 + (hash(k, 4, 72) * 16 | 0);
+        for (let b = 0; b < 4; b++) { const bx = cx + b * 7 - 10, r = 4 + (b % 2) * 2; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (i * i + j * j <= r * r && j < r - 1) P(x, j > r / 3 ? '#dbe9f5' : '#ffffff', bx + i, cy + j); }
+      }
+    }
+    if (o.mountains) for (let X = 0; X < w; X++) {
+      const pk = GY - 18 - vnoise(X, 0, 34, 7) * 46;
+      for (let y = Math.floor(pk); y < GY; y++) {
+        const slope = vnoise(X + 1, 0, 34, 7) - vnoise(X - 1, 0, 34, 7);
+        let col = pick(['#4d5560', '#626b77', '#7a8490', '#96a0aa'], 0.45 + (slope > 0 ? 0.3 : -0.2) + dith(X, y) * 0.15);
+        if (y - pk < 5 && pk < GY - 44) col = slope > 0 ? '#ffffff' : '#d5dde6';
+        P(x, col, X, y);
+      }
+    }
+    if (o.hills) for (let X = 0; X < w; X++) {
+      const hy = GY - 10 - vnoise(X, 0, 26, 3) * 16;
+      for (let y = Math.floor(hy); y < GY; y++) P(x, y - hy < 2 ? shade(o.hills, 1.15) : shade(o.hills, 0.95 + dith(X, y) * 0.1), X, y);
+    }
+    if (o.wall) for (let y = 18; y < GY; y++) for (let X = 0; X < w; X++) {
+      if (y < 24 && X % 16 >= 10) continue;
+      const row = y >> 2, bx = (X + (row & 1) * 4) % 8, by = y & 3;
+      const win = (X % 64 > 26 && X % 64 < 38 && y > 36 && y < 62) && !(y < 42 && Math.abs(X % 64 - 32) > 6 - (y - 36));
+      P(x, win ? (y > 50 ? '#f5b041' : '#1a1424') : pick(C.castle, bx === 0 || by === 0 ? 0.05 : by === 1 ? 0.55 : 0.32 + hash((X + (row & 1) * 4) >> 3, row, 9) * 0.18), X, y);
+    }
+    if (o.water) for (let y = GY - 12; y < GY; y++) for (let X = 0; X < w; X++) P(x, hash(X >> 2, y, 25) < 0.06 ? '#d0f0ff' : pick(C.water, 0.3 + (y - GY + 12) / 30 + dith(X, y) * 0.1), X, y);
+    if (o.trees && o.trees.length) {                                  // hàng cây thu nhỏ, tối hơn cho có chiều sâu
+      const [t, tx] = cv(w, h);
+      for (let k = 0; k < 18; k++) {
+        const src = o.trees[k % o.trees.length], tw = src.width >> 1, th = src.height >> 1;
+        tx.drawImage(src, -10 + k * 19 + (hash(k, 5, 73) * 6 | 0), GY + 3 - th - (k % 2) * 3, tw, th);
+      }
+      tx.globalCompositeOperation = 'source-atop'; tx.fillStyle = 'rgba(10,30,50,0.28)'; tx.fillRect(0, 0, w, h);
+      x.drawImage(t, 0, 0);
+    }
+    const GB = o.ground === 'castle' ? C.castle : BASES[o.ground || 'grass'];
+    for (let y = GY; y < h; y++) for (let X = 0; X < w; X++) {
+      let v = 0.25 + (y - GY) / 45 + vnoise(X, y, 8, 5) * 0.2 + dith(X, y) * 0.15;
+      if (o.ground === 'castle') { const d = y - GY, ln = d === 3 || d === 9 || d === 17 || d === 26; v = ln ? 0.05 : 0.35 + (X % (16 + d) === 0 ? -0.2 : 0) + dith(X, y) * 0.1; }
+      P(x, y === GY ? GB[0] : pick(GB, v), X, y);
+    }
+    if (o.ground !== 'castle') for (let k = 0; k < 90; k++) {
+      const X = hash(k, 6, 74) * w | 0, y = GY + 2 + (hash(k, 7, 74) * 24 | 0);
+      P(x, GB[4], X, y); P(x, GB[3], X - 1, y + 1); P(x, GB[3], X + 1, y + 1);
+    }
+    return c;
+  }
   function battleBg(trees, base = 'grass') {
     const [c, x] = cv(320, 110), GB = BASES[base];
     for (let y = 0; y < 110; y++) for (let X = 0; X < 320; X++) P(x, pick(GB, 0.25 + vnoise(X, y, 10, 3) * 0.5 + dith(X, y) * 0.2 + y / 400), X, y);
@@ -785,5 +847,5 @@ const ART = (() => {
   }
 
   return { C, tree, pine, bush, rock, crop, house, windmillBody, windmillBlades, fence, well, character, monster, heart, ground, battleBg, hash,
-    grassRows, boulder, pillar, torch, wall, sign, crown, monTop };
+    grassRows, boulder, pillar, torch, wall, sign, crown, monTop, monBot, sideBg };
 })();

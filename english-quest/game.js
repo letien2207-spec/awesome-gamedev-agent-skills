@@ -87,10 +87,12 @@ class Boot extends Phaser.Scene {
     add('pillar', A.pillar()); add('torch', A.torch()); add('wall', A.wall(424)); add('sign', A.sign()); add('crown', A.crown());
     for (const k of Object.keys(KIND)) { add('mon_' + k, A.monster(k, false)); add('mon_' + k + '_boss', A.monster(k, true)); }
     add('battlebg0', A.battleBg([T.g0, T.a0, T.g1, T.o0, T.g2]));
-    add('battlebg1', A.battleBg([T.g0, T.o0, T.g1, T.o1, T.g2]));
-    add('battlebg2', A.battleBg([T.g1, T.p0, T.g2, T.p1, T.o0]));
-    add('battlebg3', A.battleBg([T.p0, T.p1, T.o1, T.p0], 'rock'));
-    add('battlebg4', A.battleBg([T.d0, T.d1, T.d2], 'castle'));
+    // nền trận đánh nhìn ngang cho từng màn
+    add('side0', A.sideBg({ sky: ['#6ec6ff', '#d8f2ff'], hills: '#5f9e4a', trees: [T.g0, T.a0, T.g1, T.a1, T.g2] }));
+    add('side1', A.sideBg({ sky: ['#7fd0f0', '#e0f6e8'], hills: '#3f7a3a', trees: [T.g0, T.o0, T.g1, T.p0, T.o1, T.g2] }));
+    add('side2', A.sideBg({ sky: ['#5fb6f5', '#e4f4ff'], hills: '#5a8f62', water: true, trees: [T.g1, T.p0, T.g2, T.p1] }));
+    add('side3', A.sideBg({ sky: ['#9cc7e8', '#eef3f6'], mountains: true, trees: [T.p0, T.p1], ground: 'rock' }));
+    add('side4', A.sideBg({ sky: ['#120a24', '#4a2a6a'], moon: true, wall: true, ground: 'castle' }));
 
     for (const k of CHARS) {
       try { this.textures.get(k).setFilter(Phaser.Textures.FilterMode.NEAREST); } catch (e) {}
@@ -575,36 +577,50 @@ class Battle extends Phaser.Scene {
     Object.assign(this, { L, diff: L.diff, used: new Set(), locked: true, typed: '', q: null, btns: [] });
     this.hits = d.mode === 'wild' ? 2 + Math.floor(this.diff / 2) : d.mode === 'mini' ? 4 + this.diff : 12;
     this.mhp = this.hits;
-    this.add.image(0, 0, 'battlebg' + d.level).setOrigin(0).setScale(S);
-    if (d.mode === 'mini') this.add.rectangle(W / 2, 165, W, 330, 0x5a1030, 0.3);
-    if (d.mode === 'boss') this.add.rectangle(W / 2, 165, W, 330, 0x2a0a4a, 0.45);
+    // ---- sân khấu nhìn ngang: anh hùng bên trái, quái bên phải ----
+    this.add.image(0, 0, 'side' + d.level).setOrigin(0).setScale(S);
+    if (d.mode === 'boss') this.add.rectangle(W / 2, 165, W, 330, 0x2a0a4a, 0.25);
     this.add.rectangle(W / 2, 330, W, H - 330, 0x1b1b2f).setOrigin(0.5, 0);
     this.add.rectangle(W / 2, 330, W, 6, 0xffffff).setOrigin(0.5, 0);
-    const mx = W / 2 + 40;
+    const FY = 308;                                              // mặt đất (chân nhân vật)
+    this.heroX = 210; this.monX = d.mode === 'boss' ? 720 : 700;
+    this.heroShadow = this.add.ellipse(-80, FY, 90, 18, 0x000000, 0.3);
+    this.monShadow = this.add.ellipse(this.monX, FY, d.mode === 'wild' ? 110 : 160, 22, 0x000000, 0.3);
     if (d.mode === 'boss') {
-      const aura = this.add.ellipse(mx, 300, 280, 70, 0x9b59ff, 0.45);
-      this.tweens.add({ targets: aura, scaleX: 1.2, alpha: 0.2, yoyo: true, repeat: -1, duration: 800 });
-      this.mon = this.add.sprite(mx, 305, 'skeleton', idle('d')).setScale(5).setOrigin(0.5, 62 / 64).setTint(0xc89bff);
+      this.aura = this.add.ellipse(this.monX, FY - 4, 240, 56, 0x9b59ff, 0.45);
+      this.tweens.add({ targets: this.aura, scaleX: 1.2, alpha: 0.2, yoyo: true, repeat: -1, duration: 800 });
+      this.mon = this.add.sprite(this.monX, FY, 'skeleton', idle('l')).setScale(4.3).setOrigin(0.5, 62 / 64).setTint(0xc89bff);
+      this.monTint = 0xc89bff;
     } else {
-      const sc = d.mode === 'mini' ? 13 : 9;
-      this.mon = this.add.image(mx, 290, 'mon_' + d.kind + (d.mode === 'mini' ? '_boss' : '')).setScale(sc).setOrigin(0.5, 0.9);
-      this.tweens.add({ targets: this.mon, scaleY: sc * 0.92, yoyo: true, repeat: -1, duration: 600 });
+      const sc = d.mode === 'mini' ? 11 : 8, fly = d.kind === 'bat' || d.kind === 'ghost';
+      const oy = ART.monBot(d.kind) / 16, baseY = FY - (fly ? 50 : 0);
+      this.mon = this.add.image(this.monX, baseY, 'mon_' + d.kind + (d.mode === 'mini' ? '_boss' : '')).setScale(sc).setOrigin(0.5, oy);
+      if (fly) this.tweens.add({ targets: this.mon, y: baseY - 16, yoyo: true, repeat: -1, duration: 700, ease: 'Sine.InOut' });
+      this.monIdle = () => { if (!fly) this.tweens.add({ targets: this.mon, scaleY: sc * 0.92, yoyo: true, repeat: -1, duration: 600 }); };
       if (d.mode === 'mini') {
-        const h = (14.4 - ART.monTop(d.kind)) * sc, cr = this.add.image(mx, 290 - h + 12, 'crown').setScale(7).setOrigin(0.5, 1);
-        this.tweens.add({ targets: cr, y: cr.y + h * 0.08, yoyo: true, repeat: -1, duration: 600 });
+        this.crownImg = this.add.image(this.monX, 0, 'crown').setScale(6).setOrigin(0.5, 1);
+        this.crownOff = (ART.monBot(d.kind) - ART.monTop(d.kind)) * sc - 8;
       }
     }
-    this.monX = this.mon.x;
-    this.hero = this.add.sprite(150, 345, 'player', idle('u')).setScale(4).setOrigin(0.5, 62 / 64);
-    this.add.image(W - 70, 250, swordKey()).setDisplaySize(84, 84);
-    this.add.text(W - 16, 270, weapon()[1], { fontFamily: FONT, fontSize: '16px', color: '#fff', stroke: '#000', strokeThickness: 4 }).setOrigin(1, 0);
+    this.monY = this.mon.y;
+    // anh hùng bước vào trận từ bên trái
+    this.hero = this.add.sprite(-80, FY, 'player', idle('r')).setScale(4).setOrigin(0.5, 62 / 64).play('player-walk-r');
+    this.tweens.add({ targets: this.hero, x: this.heroX, duration: 700, onComplete: () => { this.hero.anims.stop(); this.hero.setFrame(idle('r')); } });
+    if (d.mode === 'wild') { this.mon.setScale(0); this.tweens.add({ targets: this.mon, scaleX: 8, scaleY: 8, duration: 350, delay: 300, ease: 'Back.Out', onComplete: this.monIdle }); }
+    else { this.mon.setAlpha(0); this.tweens.add({ targets: this.mon, alpha: 1, duration: 600, delay: 200 }); if (this.monIdle) this.monIdle(); }
+    // ---- bảng thông tin: anh hùng trái trên, quái phải trên ----
+    const panel = (x, w) => this.add.rectangle(x, 10, w, 86, 0x1b1b2f, 0.72).setOrigin(0, 0).setStrokeStyle(3, 0xffffff);
+    panel(12, 330); panel(W - 372, 360);
+    this.add.text(26, 18, `Hero · Lv ${G.plvl}`, { fontFamily: FONT, fontSize: '20px', fontStyle: 'bold', color: '#fff' });
+    this.me = this.add.text(26, 44, '', { fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#ff7b7b' });
+    this.add.image(300, 52, swordKey()).setDisplaySize(52, 52);
+    this.add.text(26, 72, weapon()[1], { fontFamily: FONT, fontSize: '14px', color: '#f4d03f' });
     const tag = d.mode === 'wild' ? '' : d.mode === 'mini' ? 'MINI BOSS · ' : 'BOSS · ';
-    this.add.text(W / 2, 22, `${tag}${d.name} · ${d.vi}`, { fontFamily: FONT, fontSize: '24px', fontStyle: 'bold', color: d.mode === 'wild' ? '#fff' : '#ffb0a8', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5);
-    this.add.rectangle(W / 2, 56, 304, 22, 0x000000).setStrokeStyle(3, 0xffffff);
-    this.hpBar = this.add.rectangle(W / 2 - 150, 56, 300, 16, 0xd9453d).setOrigin(0, 0.5);
-    this.hpTxt = this.add.text(W / 2 + 164, 56, '', { fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#fff', stroke: '#000', strokeThickness: 4 }).setOrigin(0, 0.5);
-    this.me = this.add.text(230, 296, '', { fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#fff', stroke: '#000', strokeThickness: 4 });
-    this.add.text(W - 16, 296, `Lv ${G.plvl} · Màn ${d.level + 1} · Độ khó ${'★'.repeat(this.diff)}`, { fontFamily: FONT, fontSize: '18px', color: '#f4d03f', stroke: '#000', strokeThickness: 4 }).setOrigin(1, 0);
+    this.add.text(W - 358, 18, `${tag}${d.name} · ${d.vi}`, { fontFamily: FONT, fontSize: d.mode === 'wild' ? '19px' : '16px', fontStyle: 'bold', color: d.mode === 'wild' ? '#fff' : '#ffb0a8' });
+    this.add.rectangle(W - 358, 56, 280, 20, 0x000000).setOrigin(0, 0.5).setStrokeStyle(2, 0xffffff);
+    this.hpBar = this.add.rectangle(W - 356, 56, 276, 14, 0xd9453d).setOrigin(0, 0.5);
+    this.hpTxt = this.add.text(W - 70, 56, '', { fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#fff' }).setOrigin(0, 0.5);
+    this.add.text(W - 358, 72, `Màn ${d.level + 1} · Độ khó ${'★'.repeat(this.diff)}`, { fontFamily: FONT, fontSize: '14px', color: '#f4d03f' });
     this.prompt = this.add.text(W / 2, 360, '', { fontFamily: FONT, fontSize: '30px', fontStyle: 'bold', color: '#fff', align: 'center', wordWrap: { width: 880 } }).setOrigin(0.5, 0);
     this.sub = this.add.text(W / 2, 425, '', { fontFamily: FONT, fontSize: '22px', color: '#9aa5b1', align: 'center', wordWrap: { width: 900 } }).setOrigin(0.5, 0);
     this.fb = this.add.text(W / 2, 615, '', { fontFamily: FONT, fontSize: '24px', fontStyle: 'bold', color: '#fff', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5);
@@ -620,9 +636,15 @@ class Battle extends Phaser.Scene {
     speak(intro[0]);
     this.time.delayedCall(1700, () => { this.prompt.setColor('#fff'); this.next(); });
   }
+  update() {
+    this.heroShadow.x = this.hero.x;
+    this.monShadow.x = this.mon.x;
+    if (this.aura) this.aura.x = this.mon.x;
+    if (this.crownImg) this.crownImg.setPosition(this.mon.x, this.mon.y - this.crownOff * (this.mon.scaleY / this.mon.scaleX)).setAlpha(this.mon.alpha);
+  }
   hud() {
     this.me.setText('HP ' + '♥'.repeat(Math.max(0, G.hp)) + '♡'.repeat(Math.max(0, maxHp() - G.hp)));
-    this.hpBar.width = 300 * Math.max(0, this.mhp) / this.hits;
+    this.hpBar.width = 276 * Math.max(0, this.mhp) / this.hits;
     this.hpTxt.setText(`${Math.max(0, this.mhp)}/${this.hits}`);
   }
 
@@ -748,24 +770,80 @@ class Battle extends Phaser.Scene {
       G.right++; if (G.weak[q.key]) G.weak[q.key] = Math.max(0, G.weak[q.key] - 1);
       this.mhp--; this.hud();
       this.fb.setText('✔ Chính xác!').setColor('#7CFC7C');
-      this.hero.play('player-slash-u').once('animationcomplete', () => this.hero.setFrame(idle('u')));
-      const sw = this.add.image(this.hero.x + 30, this.hero.y - 120, swordKey()).setDisplaySize(70, 70);
-      this.tweens.add({ targets: sw, x: this.monX, y: this.mon.y - 90, angle: 540, duration: 320, onComplete: () => sw.destroy() });
-      this.tweens.add({ targets: this.mon, x: this.monX + 18, yoyo: true, repeat: 3, duration: 50, delay: 300 });
-      this.mon.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
-      this.time.delayedCall(180, () => { this.mon.setTintMode(Phaser.TintModes.MULTIPLY); if (this.d.mode === 'boss') this.mon.setTint(0xc89bff); else this.mon.clearTint(); });
+      this.heroAttack(q.kind === 'spell');
     } else {
       G.wrong++; G.weak[q.key] = (G.weak[q.key] || 0) + 1; G.hp--; this.hud();
       const right = q.kind === 'choice' ? q.opts[q.ans] : q.word;
       this.fb.setText(`✘ Sai rồi! Đáp án: ${right}`).setColor('#ff7b7b');
-      if (this.d.mode === 'boss') this.mon.play('skeleton-slash-d').once('animationcomplete', () => this.mon.setFrame(idle('d')));
-      else this.tweens.add({ targets: this.mon, y: this.mon.y + 20, yoyo: true, duration: 100 });
-      this.hero.setTint(0xff6060); this.time.delayedCall(300, () => this.hero.clearTint());
-      this.cameras.main.shake(250, 0.012);
+      this.monAttack();
     }
     speak(q.say);
     save();
-    this.time.delayedCall(ok ? 900 : 2000, () => this.after());
+    this.time.delayedCall(ok ? 1100 : 2000, () => this.after());
+  }
+  // ---- chiêu thức ----
+  floatText(x, y, t, color, size = 34) {
+    const o = this.add.text(x, y, t, { fontFamily: FONT, fontSize: size + 'px', fontStyle: 'bold', color, stroke: '#000', strokeThickness: 6 }).setOrigin(0.5).setDepth(50);
+    this.tweens.add({ targets: o, y: y - 60, alpha: 0, duration: 900, ease: 'Quad.Out', onComplete: () => o.destroy() });
+  }
+  sparks(x, y, color, n) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, r = 40 + Math.random() * 60;
+      const p = this.add.rectangle(x, y, 10, 10, color).setDepth(40);
+      this.tweens.add({ targets: p, x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, scale: 0.2, alpha: 0, duration: 380, ease: 'Quad.Out', onComplete: () => p.destroy() });
+    }
+  }
+  // Anh hùng chạy tới, vung kiếm, rồi quay về. Câu gõ chính tả = chiêu "Power Slash" (hiệu ứng mạnh hơn)
+  heroAttack(power) {
+    const h = this.hero, tx = this.monX - (this.d.mode === 'boss' ? 170 : 130);
+    this.floatText(tx, 150, power ? 'POWER SLASH!' : 'Slash!', power ? '#ffe14d' : '#ffffff', power ? 30 : 24);
+    h.play('player-walk-r', true);
+    this.tweens.add({ targets: h, x: tx, duration: 200, onComplete: () => {
+      h.play('player-slash-r');
+      const px = h.x + 30, py = h.y - 76, R = power ? 120 : 90;
+      const sw = this.add.image(px, py, swordKey()).setDisplaySize(power ? 110 : 84, power ? 110 : 84).setOrigin(0.15, 0.85).setAngle(-95).setDepth(30);
+      this.tweens.add({ targets: sw, angle: 80, duration: 170, onComplete: () => this.tweens.add({ targets: sw, alpha: 0, duration: 120, onComplete: () => sw.destroy() }) });
+      const g = this.add.graphics().setDepth(29);
+      g.lineStyle(power ? 12 : 7, power ? 0xffe14d : 0xffffff, 0.9);
+      g.beginPath(); g.arc(px, py + 10, R, Phaser.Math.DegToRad(-80), Phaser.Math.DegToRad(50)); g.strokePath();
+      if (power) { g.lineStyle(5, 0xff8c1a, 0.9); g.beginPath(); g.arc(px, py + 10, R - 14, Phaser.Math.DegToRad(-70), Phaser.Math.DegToRad(45)); g.strokePath(); }
+      this.tweens.add({ targets: g, alpha: 0, duration: 300, onComplete: () => g.destroy() });
+      this.time.delayedCall(110, () => this.hitMonster(power));
+      h.once('animationcomplete', () => {
+        h.play('player-walk-l');
+        this.tweens.add({ targets: h, x: this.heroX, duration: 260, onComplete: () => { h.anims.stop(); h.setFrame(idle('r')); } });
+      });
+    } });
+  }
+  hitMonster(power) {
+    const m = this.mon, cy = m.y - m.displayHeight * 0.45;
+    this.sparks(m.x - 20, cy, power ? 0xffe14d : 0xffffff, power ? 16 : 9);
+    this.floatText(m.x, cy - 40, '-1', '#ffe14d');
+    m.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+    this.time.delayedCall(140, () => { m.setTintMode(Phaser.TintModes.MULTIPLY); if (this.monTint) m.setTint(this.monTint); else m.clearTint(); });
+    this.tweens.add({ targets: m, x: this.monX + (power ? 50 : 30), duration: 90, yoyo: true, ease: 'Quad.Out' });
+    if (power) this.cameras.main.shake(180, 0.008);
+  }
+  // Quái lao vào anh hùng (bộ xương thì chạy tới chém)
+  monAttack() {
+    const m = this.mon, tx = this.heroX + (this.d.mode === 'boss' ? 160 : 120);
+    const hit = () => {
+      const h = this.hero;
+      this.sparks(h.x + 10, h.y - 70, 0xff5050, 10);
+      this.floatText(h.x, h.y - 150, '-1 ♥', '#ff7b7b');
+      h.setTint(0xff6060); this.time.delayedCall(300, () => h.clearTint());
+      this.tweens.add({ targets: h, x: this.heroX - 28, duration: 90, yoyo: true });
+      this.cameras.main.shake(250, 0.012);
+    };
+    if (this.d.mode === 'boss') {
+      m.play('skeleton-walk-l', true);
+      this.tweens.add({ targets: m, x: tx, duration: 280, onComplete: () => {
+        m.play('skeleton-slash-l'); this.time.delayedCall(180, hit);
+        m.once('animationcomplete', () => { m.play('skeleton-walk-r'); this.tweens.add({ targets: m, x: this.monX, duration: 320, onComplete: () => { m.anims.stop(); m.setFrame(idle('l')); } }); });
+      } });
+    } else {
+      this.tweens.add({ targets: m, x: tx, duration: 220, ease: 'Quad.In', yoyo: true, hold: 90, onYoyo: hit });
+    }
   }
   after() {
     if (this.mhp <= 0) return this.end('win');
@@ -783,7 +861,12 @@ class Battle extends Phaser.Scene {
         this.time.delayedCall(500, () => speak(w[1]));
       }
       G.hp = d.mode === 'mini' ? maxHp() : Math.min(maxHp(), G.hp + 1);
-      this.tweens.add({ targets: this.mon, alpha: 0, scaleX: 0, duration: 400 });
+      this.tweens.killTweensOf(this.mon);
+      this.sparks(this.mon.x, this.mon.y - this.mon.displayHeight * 0.4, 0xffffff, 20);
+      this.tweens.add({ targets: this.mon, alpha: 0, scaleY: 0.2, duration: 450 });
+      this.tweens.add({ targets: this.hero, y: this.hero.y - 40, yoyo: true, repeat: 1, duration: 180, delay: 300 });
+    } else {
+      this.tweens.add({ targets: this.hero, angle: -90, alpha: 0.6, y: this.hero.y - 10, duration: 500 });
     }
     save();
     this.btns.forEach(b => b.destroy());
