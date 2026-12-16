@@ -1,15 +1,14 @@
-/* English Quest — RPG pixel + học tiếng Anh. Phaser 4, hình vẽ bằng code trong art.js. */
+/* English Quest — RPG pixel + học tiếng Anh. Phaser 4.
+   Hình vẽ bằng code trong art.js, dữ liệu màn chơi trong maps.js, nội dung học trong words.js. */
 const W = 960, H = 640, S = 3;              // màn hình 960x640, pixel art phóng x3
 const MW = 1024, MH = 768;                  // kích thước map (pixel gốc)
 const CELL = 8, GW = MW / CELL, GH = MH / CELL;
 const FONT = 'Trebuchet MS, Verdana, sans-serif';
 
 // ---------- Lưu tiến trình ----------
-const SAVE_KEY = 'english-quest-v1';
-const G = Object.assign(
-  { level: 0, plvl: 1, xp: 0, hp: 5, weak: {}, right: 0, wrong: 0 },
-  (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } })()
-);
+const SAVE_KEY = 'english-quest-v2';
+const FRESH = () => ({ level: 0, plvl: 1, xp: 0, hp: 5, weak: {}, right: 0, wrong: 0, beat: {}, done: 0 });
+const G = Object.assign(FRESH(), (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } })());
 const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {} };
 const maxHp = () => 5 + Math.floor(G.plvl / 2);
 const xpNeed = () => 4 + G.plvl * 3;
@@ -23,12 +22,14 @@ function speak(text) {
     speechSynthesis.speak(u);
   } catch (e) {}
 }
+const shuffle = (a) => Phaser.Utils.Array.Shuffle(a);
 
 // Nhân vật dạng LPC: khung 64x64, 13 cột; hàng đi bộ 8-11 (lên, trái, xuống, phải), chém 12-15
 const CHARS = ['player', 'teacher', 'gardener', 'blacksmith', 'guard', 'fisherman', 'skeleton'];
 const LPC_COLS = 13, WALK_ROW = { u: 8, l: 9, d: 10, r: 11 }, SLASH_ROW = { u: 12, l: 13, d: 14, r: 15 };
 const CS = 1.5;                                     // tỉ lệ hiển thị nhân vật trên map
 const idle = (d) => WALK_ROW[d] * LPC_COLS;
+const DIRS = ['d', 'l', 'r', 'u'];
 // Vũ khí theo cấp — mỗi thanh kiếm cũng là một từ tiếng Anh để học
 const WEAPONS = [
   [49, 'wooden sword', 'kiếm gỗ'], [2, 'old sword', 'kiếm cũ'], [4, 'short sword', 'kiếm ngắn'],
@@ -45,7 +46,18 @@ const PHRASES = [
   ['Thank you very much.', 'Cảm ơn bạn rất nhiều.'], ['See you later!', 'Hẹn gặp lại!'],
   ['I am hungry.', 'Tôi đói bụng.'], ['Where is the toilet?', 'Nhà vệ sinh ở đâu?'],
 ];
-const DIRS = ['d', 'l', 'r', 'u'];
+const NPC_NAME = {
+  teacher: 'Thầy giáo · Teacher', gardener: 'Bà làm vườn · Gardener', blacksmith: 'Thợ rèn · Blacksmith',
+  fisherman: 'Ngư dân · Fisherman', guard: 'Lính gác · Guard',
+};
+const KIND = { slime: ['Slime', 'Slime'], bat: ['Bat', 'Dơi'], ghost: ['Ghost', 'Bóng ma'], mushroom: ['Mushroom', 'Nấm độc'], golem: ['Golem', 'Người đá'] };
+const RECENT = [];   // khoá các câu vừa hỏi (qua mọi trận) để câu hỏi không lặp lại
+
+function addTex(scene, key, canvas) {
+  const tex = scene.textures.addCanvas(key, canvas);
+  try { tex.setFilter(Phaser.Textures.FilterMode.NEAREST); } catch (e) {}
+  return tex;
+}
 
 // ---------- Boot: tạo toàn bộ texture ----------
 class Boot extends Phaser.Scene {
@@ -56,29 +68,29 @@ class Boot extends Phaser.Scene {
     for (const [n] of WEAPONS) { const key = 'sword_' + String(n).padStart(2, '0'); this.load.image(key, ASSETS['swords/' + key]); }
   }
   create() {
-    const A = ART, C = A.C;
-    const add = (key, canvas) => {
-      const tex = this.textures.addCanvas(key, canvas);
-      try { tex.setFilter(Phaser.Textures.FilterMode.NEAREST); } catch (e) {}
-      return tex;
-    };
-    const trees = { g: [], a: [], o: [] };
-    [1, 4, 7].forEach((s, i) => { const c = A.tree(C.leaf, s); trees.g.push(c); add('tree_g' + i, c); });
-    [2, 5].forEach((s, i) => { const c = A.tree(C.autumn, s); trees.a.push(c); add('tree_a' + i, c); });
-    [3, 6].forEach((s, i) => { const c = A.tree(C.olive, s); trees.o.push(c); add('tree_o' + i, c); });
-    [1, 2].forEach((s, i) => add('pine' + i, A.pine(s)));
-    add('bush0', A.bush(C.leaf, 1)); add('bush1', A.bush(C.leaf, 2)); add('bush2', A.bush(C.olive, 3));
-    add('rock0', A.rock(1)); add('rock1', A.rock(2));
+    const A = ART, C = A.C, add = (k, c) => { addTex(this, k, c); return c; };
+    const T = {};
+    [1, 4, 7].forEach((s, i) => (T['g' + i] = add('tree_g' + i, A.tree(C.leaf, s))));
+    [2, 5].forEach((s, i) => (T['a' + i] = add('tree_a' + i, A.tree(C.autumn, s))));
+    [3, 6].forEach((s, i) => (T['o' + i] = add('tree_o' + i, A.tree(C.olive, s))));
+    [8, 9, 10].forEach((s, i) => (T['d' + i] = add('tree_d' + i, A.tree(C.dark, s))));
+    [1, 2].forEach((s, i) => (T['p' + i] = add('pine' + i, A.pine(s))));
+    add('bush0', A.bush(C.leaf, 1)); add('bush1', A.bush(C.leaf, 2)); add('bush2', A.bush(C.olive, 3)); add('bush_d', A.bush(C.dark, 4));
+    add('rock0', A.rock(1)); add('rock1', A.rock(2)); add('boulder0', A.boulder(1)); add('boulder1', A.boulder(4));
     add('crop_c', A.crop(C.cabbage, 1)); add('crop_p', A.crop(C.plum, 2));
     add('house_thatch', A.house({ roof: 'thatch', wall: 'timber', seed: 1 }));
     add('house_tile', A.house({ roof: 'tile', wall: 'plank', seed: 2 }));
     add('house_slate', A.house({ roof: 'slate', wall: 'stone', seed: 3 }));
     add('wm_body', A.windmillBody()); add('wm_blades', A.windmillBlades());
     add('fence_h', A.fence(false)); add('fence_v', A.fence(true));
-    add('well', A.well());
-    add('heart', A.heart());
-    for (const k of ['slime', 'bat', 'ghost']) { add('mon_' + k, A.monster(k, false)); add('mon_' + k + '_boss', A.monster(k, true)); }
-    add('battlebg', A.battleBg([trees.g[0], trees.a[0], trees.g[1], trees.o[0], trees.g[2]]));
+    add('well', A.well()); add('heart', A.heart());
+    add('pillar', A.pillar()); add('torch', A.torch()); add('wall', A.wall(424)); add('sign', A.sign()); add('crown', A.crown());
+    for (const k of Object.keys(KIND)) { add('mon_' + k, A.monster(k, false)); add('mon_' + k + '_boss', A.monster(k, true)); }
+    add('battlebg0', A.battleBg([T.g0, T.a0, T.g1, T.o0, T.g2]));
+    add('battlebg1', A.battleBg([T.g0, T.o0, T.g1, T.o1, T.g2]));
+    add('battlebg2', A.battleBg([T.g1, T.p0, T.g2, T.p1, T.o0]));
+    add('battlebg3', A.battleBg([T.p0, T.p1, T.o1, T.p0], 'rock'));
+    add('battlebg4', A.battleBg([T.d0, T.d1, T.d2], 'castle'));
 
     for (const k of CHARS) {
       try { this.textures.get(k).setFilter(Phaser.Textures.FilterMode.NEAREST); } catch (e) {}
@@ -95,28 +107,28 @@ class Boot extends Phaser.Scene {
 class Title extends Phaser.Scene {
   constructor() { super('Title'); }
   create() {
-    this.add.image(0, 0, 'battlebg').setOrigin(0).setScale(S);
+    this.add.image(0, 0, 'battlebg0').setOrigin(0).setScale(S);
     this.add.rectangle(W / 2, 330 + 155, W, 310, 0x1b1b2f);
     this.add.rectangle(W / 2, 330, W, 6, 0xffffff);
     this.add.text(W / 2, 70, 'ENGLISH QUEST', { fontFamily: FONT, fontSize: '72px', fontStyle: 'bold', color: '#f4d03f', stroke: '#1b1b2f', strokeThickness: 10 }).setOrigin(0.5);
-    this.add.text(W / 2, 128, 'Đánh quái · Qua màn · Học tiếng Anh', { fontFamily: FONT, fontSize: '26px', color: '#ffffff', stroke: '#1b1b2f', strokeThickness: 5 }).setOrigin(0.5);
-    const p = this.add.sprite(W / 2 - 170, 318, 'player', idle('d')).setScale(4).setOrigin(0.5, 1).play('player-walk-d');
+    this.add.text(W / 2, 128, '5 màn · Quái trong bụi cỏ · Mini boss · Boss lớn', { fontFamily: FONT, fontSize: '26px', color: '#ffffff', stroke: '#1b1b2f', strokeThickness: 5 }).setOrigin(0.5);
+    this.add.sprite(W / 2 - 170, 318, 'player', idle('d')).setScale(4).setOrigin(0.5, 1).play('player-walk-d');
     const wz = this.add.sprite(W / 2, 318, 'teacher', idle('d')).setScale(4).setOrigin(0.5, 1);
     const m = this.add.image(W / 2 + 170, 300, 'mon_slime').setScale(6).setOrigin(0.5, 1);
-    this.tweens.add({ targets: [wz, m], y: 292, yoyo: true, repeat: -1, duration: 600 });
+    this.tweens.add({ targets: [wz, m], y: '-=8', yoyo: true, repeat: -1, duration: 600 });
 
-    const hasSave = G.level > 0 || G.plvl > 1;
+    const hasSave = G.level > 0 || G.plvl > 1 || G.done > 0;
     const mk = (y, label, fn) => {
-      const b = this.add.rectangle(W / 2, y, 360, 62, 0x3b6fd8).setStrokeStyle(4, 0xffffff).setInteractive({ useHandCursor: true });
+      const b = this.add.rectangle(W / 2, y, 380, 62, 0x3b6fd8).setStrokeStyle(4, 0xffffff).setInteractive({ useHandCursor: true });
       this.add.text(W / 2, y, label, { fontFamily: FONT, fontSize: '28px', fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
       b.on('pointerover', () => b.setFillStyle(0x5a8cf0)); b.on('pointerout', () => b.setFillStyle(0x3b6fd8));
       b.on('pointerdown', fn);
     };
     const start = (fresh) => {
-      if (fresh) Object.assign(G, { level: 0, plvl: 1, xp: 0, hp: 5, weak: {}, right: 0, wrong: 0 });
+      if (fresh) Object.assign(G, FRESH());
       G.hp = maxHp(); save(); this.scene.start('World');
     };
-    mk(410, hasSave ? 'Tiếp tục' : 'Bắt đầu', () => start(false));
+    mk(410, hasSave ? `Tiếp tục (Màn ${G.level + 1})` : 'Bắt đầu', () => start(false));
     if (hasSave) mk(490, 'Chơi lại từ đầu', () => start(true));
     this.add.text(W / 2, 575, 'Di chuyển: mũi tên / WASD / chạm   ·   Nói chuyện: Space   ·   Trả lời: click hoặc 1-4', { fontFamily: FONT, fontSize: '18px', color: '#9aa5b1' }).setOrigin(0.5);
     this.input.keyboard.once('keydown-ENTER', () => start(false));
@@ -128,122 +140,47 @@ class World extends Phaser.Scene {
   constructor() { super('World'); }
 
   create() {
-    const lv = LEVELS[G.level % LEVELS.length];
-    this.blocked = new Uint8Array(GW * GH);
-    this.objs = [];       // [x, y, r] để tránh đặt chồng
-    this.seed = 11 + G.level * 31;
+    const li = Math.max(0, Math.min(G.level, MAPS.length - 1));
+    G.level = li;
+    const M = MAPS[li], lv = LEVELS[li];
+    Object.assign(this, { li, M, lv, objs: [], blocked: new Uint8Array(GW * GH), seed: 11 + li * 31, busy: false, dialog: null, target: null, stepAcc: 0, cool: 30, boss: null, crown: null });
 
-    // --- mặt đất ---
-    // Bố cục theo trục: đường chính chạy ngang, lối đá chạy dọc từ cửa nhà xuống đường
-    const ROAD_Y = 294;
-    this.groundSpec = {
-      seed: 3,
-      roads: [{ pts: [[0, ROAD_Y], [MW, ROAD_Y]], w: 11 }],
-      cobbles: [],
-      flags: [
-        { a: [140, 182], b: [140, ROAD_Y - 8], w: 11 },
-        { a: [300, 182], b: [300, ROAD_Y - 8], w: 11 },
-        { a: [222, 122], b: [222, ROAD_Y - 8], w: 11 },
-        { a: [470, 196], b: [470, ROAD_Y - 8], w: 11 },
-        { a: [150, 252], b: [290, 252], w: 9 },
-      ],
-      dirt: [],
-      dirtRects: [[440, 166, 500, 196, 8], [905, 276, 990, 314, 8]],
-      ponds: [],
-      pondRects: [[164, 194, 206, 222], [728, 540, 800, 584]],
-      plots: [[520, 196, 84, 48]],
-    };
-    if (!this.textures.exists('ground')) {
-      const g = ART.ground(MW, MH, this.groundSpec);
-      const tex = this.textures.addCanvas('ground', g.canvas);
-      try { tex.setFilter(Phaser.Textures.FilterMode.NEAREST); } catch (e) {}
-      this.registry.set('groundMask', g.mask);
-    }
-    this.mask = this.registry.get('groundMask');
-    this.add.image(0, 0, 'ground').setOrigin(0).setScale(S).setDepth(-10);
-    for (let cy = 0; cy < GH; cy++) for (let cx = 0; cx < GW; cx++)
-      if (this.mask[(cy * CELL + 4) * MW + cx * CELL + 4] === 3) this.blocked[cy * GW + cx] = 1;
+    // --- mặt đất (vẽ một lần rồi giữ trong cache) ---
+    const gk = 'ground' + li;
+    if (!this.textures.exists(gk)) { const g = ART.ground(MW, MH, M.ground); addTex(this, gk, g.canvas); this.registry.set('mask' + li, g.mask); }
+    this.mask = this.registry.get('mask' + li);
+    this.add.image(0, 0, gk).setOrigin(0).setScale(S).setDepth(-10);
+    for (let cy = 0; cy < GH; cy++) for (let cx = 0; cx < GW; cx++) this.blocked[cy * GW + cx] = this.walkable(cx * CELL + 4, cy * CELL + 4) ? 0 : 1;
 
-    // --- làng ---
-    const HB = { block: [-28, -24, 28, -7], r: 48 };
-    for (const [key, hx, hy] of [['house_thatch', 140, 178], ['house_tile', 300, 178], ['house_slate', 222, 118]]) {
-      this.place(key, hx, hy, HB);
-    }
-    this.place('wm_body', 470, 170, { block: [-17, -18, 17, 0], r: 34 });
-    this.blades = this.add.image(470 * S, 96 * S, 'wm_blades').setScale(S).setDepth(171 * S);
-    this.tweens.add({ targets: this.blades, angle: 360, duration: 9000, repeat: -1 });
-    this.place('well', 380, 222, { block: [-13, -10, 13, 0], r: 18 });
-    for (let k = 0; k < 7; k++) { this.place('fence_h', 516 + k * 14, 194, { block: [-7, -6, 7, 0], r: 0 }); this.place('fence_h', 516 + k * 14, 252, { block: [-7, -6, 7, 0], r: 0 }); }
-    for (let k = 0; k < 4; k++) this.place('fence_v', 612, 206 + k * 14, { block: [-3, -12, 3, 0], r: 0 });
-    for (let r = 0; r < 6; r++) for (let c = 0; c < 7; c++)
-      this.place(r % 2 ? 'crop_p' : 'crop_c', 528 + c * 12, 206 + r * 8, { r: 0 });
-    this.objs.push([560, 220, 60], [220, 220, 30]);
-    [['bush0', 100, 196], ['bush1', 258, 204], ['bush2', 184, 160]].forEach(([b, bx, by]) => this.place(b, bx, by, { block: [-9, -6, 9, 0], r: 12 }));
-    this.place('bush0', 250, 150, { block: [-9, -6, 9, 0], r: 12 });
-
-    // --- cây: viền rừng + rải rác, mùa thay đổi theo màn ---
-    const season = [['tree_g0', 'tree_g1', 'tree_g2', 'tree_a0', 'pine0'], ['tree_a0', 'tree_a1', 'tree_g1', 'tree_o0', 'pine1'], ['pine0', 'pine1', 'tree_o0', 'tree_o1', 'tree_g2']][G.level % 3];
-    const rnd = (k, s) => ART.hash(k, s, this.seed);
-    const tryTree = (x, y, k) => {
-      const key = season[(rnd(k, 3) * season.length) | 0];
-      if (!this.areaFree(x, y, 14)) return;
-      const isPine = key.startsWith('pine');
-      this.place(key, x, y, { block: isPine ? [-4, -5, 4, 1] : [-5, -6, 5, 1], r: isPine ? 12 : 16, sway: true });
-    };
-    let k = 0;
-    for (let x = 8; x < MW; x += 20) { tryTree(x + (rnd(k, 1) * 8 | 0), 40 + (rnd(k, 2) * 8 | 0), k++); tryTree(x + 10, 18, k++); tryTree(x, MH - 6, k++); tryTree(x + 10, MH - 28 + (rnd(k, 2) * 6 | 0), k++); }
-    for (let y = 40; y < MH; y += 22) { if (Math.abs(y - 280) > 26) { tryTree(10, y, k++); tryTree(MW - 10, y, k++); } tryTree(30 + (rnd(k, 1) * 6 | 0), y + 11, k++); if (Math.abs(y - 280) > 26) tryTree(MW - 30, y + 11, k++); }
-    for (let i = 0; i < 260; i++) {
-      const x = 20 + rnd(i, 7) * (MW - 40), y = 60 + rnd(i, 8) * (MH - 80);
-      if (x < 640 && y < 320) continue;                 // giữ làng thoáng
-      if (rnd(i, 9) < (y > 600 && x < 600 ? 0.9 : 0.35)) tryTree(x | 0, y | 0, 1000 + i);
-    }
-    for (let i = 0; i < 40; i++) {
-      const x = 40 + rnd(i, 11) * (MW - 80) | 0, y = 60 + rnd(i, 12) * (MH - 100) | 0;
-      if (this.areaFree(x, y, 10)) this.place(rnd(i, 13) < 0.5 ? 'rock' + (i % 2) : 'bush' + (i % 3), x, y, { block: [-7, -5, 7, 0], r: 10 });
-    }
-    for (let x = MW - 14; x < MW; x += 4) for (let y = 250; y < 320; y += 4) this.block(x, y, x + 4, y + 4);
+    (M.ground.patches || []).forEach((p, i) => this.tallGrass(p, i));
+    if (M.build) M.build(this);
+    this.forest();
+    this.decor();
 
     // --- nhân vật ---
-    this.px = 150; this.py = 236;
-    this.player = this.add.sprite(this.px * S, this.py * S, 'player', idle('d')).setScale(CS).setOrigin(0.5, 62 / 64);
-    this.face = 'd';
-    this.npcs = [
-      this.npc('teacher', 438, 206, 'Thầy Từ Vựng', () => this.wizardTalk()),
-      this.npc('gardener', 500, 230, 'Bà làm vườn', () => this.farmerTalk()),
-      this.npc('blacksmith', 340, 206, 'Bác thợ rèn', () => this.smithTalk()),
-      this.npc('fisherman', 186, 236, 'Chú ngư dân', () => this.fisherTalk()),
-      this.npc('guard', 628, 280, 'Lính gác', () => this.guardTalk()),
-    ];
-    this.bubble = this.add.text(0, 0, 'Space', { fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#1b1b2f', backgroundColor: '#ffffff', padding: { x: 6, y: 2 } }).setOrigin(0.5).setDepth(99999).setVisible(false);
-
-    // --- quái ---
-    this.monsters = [];
-    const n = 5 + G.level;
-    for (let i = 0, tries = 0; i < n && tries < 500; tries++) {
-      const x = 640 + rnd(tries, 21) * 340 | 0, y = 70 + rnd(tries, 22) * 640 | 0;
-      if (!this.areaFree(x, y, 8) || Math.abs(y - 296) < 30 && x > 900) continue;
-      const m = this.add.image(x * S, y * S, 'mon_' + lv.monster).setScale(S).setOrigin(0.5, 0.85).setDepth(y * S);
-      m.nx = x; m.ny = y; m.hx = x; m.hy = y; this.monsters.push(m); i++;
-      this.tweens.add({ targets: m, scaleY: S * 0.88, yoyo: true, repeat: -1, duration: 420 + i * 30 });
-    }
-    this.boss = this.add.sprite(975 * S, 300 * S, 'skeleton', idle('l')).setScale(2).setOrigin(0.5, 62 / 64).setDepth(300 * S);
-    this.boss.nx = 975; this.boss.ny = 300;
-    this.time.addEvent({ delay: 2600, loop: true, callback: () => { if (!this.busy) this.boss.play('skeleton-slash-l').once('animationcomplete', () => this.boss.setFrame(idle('l'))); } });
-    this.add.text(975 * S, 300 * S - 115, 'BOSS', { fontFamily: FONT, fontSize: '18px', fontStyle: 'bold', color: '#fff', backgroundColor: '#d9453d', padding: { x: 6, y: 2 } }).setOrigin(0.5).setDepth(99998);
+    [this.px, this.py] = M.start;
+    this.face = 'r';
+    this.player = this.add.sprite(this.px * S, this.py * S, 'player', idle(this.face)).setScale(CS).setOrigin(0.5, 62 / 64);
+    this.pLabel = this.label('Hero', '#2e7d32');
+    this.npcs = M.npcs.map(([k, x, y]) => this.npc(k, x, y));
+    this.bubble = this.add.text(0, 0, 'Space', { fontFamily: FONT, fontSize: '15px', fontStyle: 'bold', color: '#1b1b2f', backgroundColor: '#ffffff', padding: { x: 6, y: 2 } }).setOrigin(0.5).setDepth(99999).setVisible(false);
+    this.makeBoss();
 
     // --- camera + HUD ---
     const cam = this.cameras.main;
     cam.setBounds(0, 0, MW * S, MH * S); cam.startFollow(this.player, true, 0.12, 0.12); cam.setRoundPixels(true);
-    this.add.rectangle(0, 0, W, 44, 0x1b1b2f, 0.85).setOrigin(0).setDepth(100000).setScrollFactor(0);
-    this.hudText = this.add.text(12, 10, '', { fontFamily: FONT, fontSize: '20px', color: '#fff' }).setDepth(100001).setScrollFactor(0);
-    this.msg = this.add.text(W / 2, H - 40, '', { fontFamily: FONT, fontSize: '22px', color: '#fff', backgroundColor: '#1b1b2fcc', padding: { x: 12, y: 6 }, align: 'center', wordWrap: { width: 900 } }).setOrigin(0.5).setDepth(100001).setScrollFactor(0);
-    this.say(`Màn ${G.level + 1}: ${lv.name}. Nói chuyện với dân làng để học từ, rồi ra đồng cỏ phía đông đánh quái!`);
+    cam.fadeIn(500, 0, 0, 0);
+    this.add.rectangle(0, 0, W, 40, 0x1b1b2f, 0.85).setOrigin(0).setDepth(100000).setScrollFactor(0);
+    this.hudText = this.add.text(12, 9, '', { fontFamily: FONT, fontSize: '18px', color: '#fff' }).setDepth(100001).setScrollFactor(0);
+    this.goalText = this.add.text(W - 12, 11, '', { fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#f4d03f' }).setOrigin(1, 0).setDepth(100001).setScrollFactor(0);
+    this.msg = this.add.text(W / 2, H - 40, '', { fontFamily: FONT, fontSize: '22px', color: '#fff', backgroundColor: '#1b1b2fcc', padding: { x: 12, y: 6 }, align: 'center', wordWrap: { width: 900 } }).setOrigin(0.5).setDepth(100001).setScrollFactor(0).setAlpha(0);
+    this.card();
 
     this.keys = this.input.keyboard.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D,SPACE,E,ENTER');
     this.input.keyboard.addCapture('SPACE,UP,DOWN,LEFT,RIGHT');
     this.input.on('pointerdown', p => {
       if (this.dialog) return this.advanceDialog();
+      if (this.busy) return;
       const wx = p.worldX / S, wy = p.worldY / S;
       const hit = this.npcs.find(n => Math.hypot(n.nx - wx, n.ny - 14 - wy) < 16 && Math.hypot(n.nx - this.px, n.ny - this.py) < 40);
       if (hit) return hit.talk();
@@ -251,21 +188,46 @@ class World extends Phaser.Scene {
     });
     this.input.on('pointermove', p => { if (p.isDown && this.target) this.target = { x: p.worldX / S, y: p.worldY / S }; });
     this.input.on('pointerup', () => { this.target = null; });
-    this.time.addEvent({ delay: 800, loop: true, callback: () => this.wander() });
-    this.events.on('resume', (_s, res) => this.afterBattle(res));
-    this.busy = false;
+    const onResume = (_s, res) => this.afterBattle(res);
+    this.events.on('resume', onResume);
+    this.events.once('shutdown', () => this.events.off('resume', onResume));
     this.refreshHud();
   }
 
-  // ---- tiện ích map ----
-  block(x0, y0, x1, y1) {
-    for (let cy = Math.max(0, Math.floor(y0 / CELL)); cy <= Math.min(GH - 1, Math.floor((y1 - 0.01) / CELL)); cy++)
-      for (let cx = Math.max(0, Math.floor(x0 / CELL)); cx <= Math.min(GW - 1, Math.floor((x1 - 0.01) / CELL)); cx++) this.blocked[cy * GW + cx] = 1;
+  // Thẻ tên màn khi vào màn
+  card() {
+    const t1 = this.add.text(W / 2, 250, `MÀN ${this.li + 1}`, { fontFamily: FONT, fontSize: '30px', fontStyle: 'bold', color: '#f4d03f', stroke: '#000', strokeThickness: 6 }).setOrigin(0.5);
+    const t2 = this.add.text(W / 2, 300, this.lv.name, { fontFamily: FONT, fontSize: '54px', fontStyle: 'bold', color: '#fff', stroke: '#000', strokeThickness: 8 }).setOrigin(0.5);
+    const t3 = this.add.text(W / 2, 352, 'Chủ đề: ' + this.lv.sub, { fontFamily: FONT, fontSize: '22px', color: '#fff', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5);
+    const all = [t1, t2, t3];
+    all.forEach(t => t.setScrollFactor(0).setDepth(150000));
+    this.tweens.add({ targets: all, alpha: 0, delay: 1800, duration: 700, onComplete: () => all.forEach(t => t.destroy()) });
+    const b = this.M.boss;
+    this.time.delayedCall(2500, () => this.say(b.kind === 'king'
+      ? 'Vua Bộ Xương đang chờ ở cuối thảm đỏ. Câu hỏi ở đây khó nhất — tổng hợp cả 5 màn!'
+      : `Đi theo đường mòn. Quái nhỏ trốn trong bụi cỏ cao. Hạ ${b.en} ở cuối đường để qua màn!`));
   }
+
+  // ---- tiện ích map ----
+  inOpen(x, y) { return this.M.open.some(r => x >= r[0] && x < r[2] && y >= r[1] && y < r[3]); }
+  openDist(x, y) {
+    let m = 1e9;
+    for (const [x0, y0, x1, y1] of this.M.open) m = Math.min(m, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1)));
+    return m;
+  }
+  walkable(x, y) { return this.inOpen(x, y) && this.mask[y * MW + x] !== 3; }
+  inGrass(x, y, pad = 0) { return (this.M.ground.patches || []).some(([x0, y0, x1, y1]) => x >= x0 - pad && x < x1 + pad && y >= y0 - pad && y < y1 + pad); }
+  cells(x0, y0, x1, y1, fn) {
+    for (let cy = Math.max(0, Math.floor(y0 / CELL)); cy <= Math.min(GH - 1, Math.floor((y1 - 0.01) / CELL)); cy++)
+      for (let cx = Math.max(0, Math.floor(x0 / CELL)); cx <= Math.min(GW - 1, Math.floor((x1 - 0.01) / CELL)); cx++) fn(cx, cy);
+  }
+  block(x0, y0, x1, y1) { this.cells(x0, y0, x1, y1, (cx, cy) => (this.blocked[cy * GW + cx] = 1)); }
+  unblock(x0, y0, x1, y1) { this.cells(x0, y0, x1, y1, (cx, cy) => (this.blocked[cy * GW + cx] = this.walkable(cx * CELL + 4, cy * CELL + 4) ? 0 : 1)); }
   solid(x, y) {
     if (x < 0 || y < 0 || x >= MW || y >= MH) return true;
     return this.blocked[Math.floor(y / CELL) * GW + Math.floor(x / CELL)] === 1;
   }
+  canStand(x, y) { return !(this.solid(x - 5, y - 4) || this.solid(x + 5, y - 4) || this.solid(x - 5, y) || this.solid(x + 5, y)); }
   areaFree(x, y, r) {
     for (const [ox, oy, orr] of this.objs) if (Math.hypot(ox - x, oy - y) < r + orr * 0.6) return false;
     for (const [dx, dy] of [[0, 0], [-r, 0], [r, 0], [0, -r / 2], [0, 4]]) {
@@ -275,22 +237,134 @@ class World extends Phaser.Scene {
     }
     return !this.solid(x, y);
   }
+  anchor(key) {
+    const t = this.textures.get(key).getSourceImage();
+    if (t.ax !== undefined) return [t.ax, t.ay];
+    const footY = { wm_body: 102, well: 22, fence_h: 13, fence_v: 16 }[key] ?? (key.startsWith('tree') ? 60 : key.startsWith('pine') ? 53 : t.height - 2);
+    return [t.width / 2, footY];
+  }
   place(key, x, y, o = {}) {
-    const tex = this.textures.get(key).getSourceImage();
-    const footY = { house: 84, wm_body: 102, well: 22, fence_h: 13, fence_v: 16 }[key] ?? (key.startsWith('tree') ? 60 : key.startsWith('pine') ? 53 : tex.height - 2);
-    const ox = tex.ax !== undefined ? tex.ax / tex.width : 0.5, oy = tex.ay !== undefined ? tex.ay / tex.height : footY / tex.height;
-    const img = this.add.image(x * S, y * S, key).setScale(S).setOrigin(ox, oy).setDepth(y * S);
+    const t = this.textures.get(key).getSourceImage(), [ax, ay] = this.anchor(key);
+    const img = this.add.image(x * S, y * S, key).setScale(S).setOrigin(ax / t.width, ay / t.height).setDepth(y * S);
     if (o.block) this.block(x + o.block[0], y + o.block[1], x + o.block[2], y + o.block[3]);
     if (o.r) this.objs.push([x, y, o.r]);
-    if (o.sway && ART.hash(x, y, 5) < 0.5) this.tweens.add({ targets: img, scaleX: S * 1.015, yoyo: true, repeat: -1, duration: 1500 + (x % 7) * 120 });
+    if (o.sway && ART.hash(x, y, 5) < 0.4) this.tweens.add({ targets: img, scaleX: S * 1.015, yoyo: true, repeat: -1, duration: 1500 + (x % 7) * 120 });
     return img;
   }
-  npc(key, x, y, name, talk) {
+  torch(x, y) {
+    this.place('torch', x, y, { block: [-3, -3, 3, 0], r: 8 });
+    const glow = this.add.ellipse(x * S, (y - 20) * S, 90, 90, 0xffb347, 0.18).setDepth(y * S + 1).setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: glow, scale: 1.25, alpha: 0.1, yoyo: true, repeat: -1, duration: 300 + (x % 5) * 60 });
+  }
+  label(text, bg) {
+    return this.add.text(0, 0, text, { fontFamily: FONT, fontSize: '14px', fontStyle: 'bold', color: '#fff', backgroundColor: bg || '#1b1b2fcc', padding: { x: 5, y: 1 } }).setOrigin(0.5, 1).setDepth(99990);
+  }
+
+  // Bụi cỏ cao: mỗi hàng cỏ là một ảnh riêng có độ sâu theo y, nên nhân vật đi vào sẽ bị cỏ che chân
+  tallGrass([x0, y0, x1, y1], i) {
+    const key = `tg${this.li}_${i}`, w = x1 - x0, rows = Math.ceil((y1 - y0) / 6);
+    if (!this.textures.exists(key)) {
+      const tex = addTex(this, key, ART.grassRows(w, rows, !!this.M.dry, i + this.li * 7));
+      for (let r = 0; r < rows; r++) tex.add('r' + r, 0, 0, r * 12, w, 12);
+    }
+    for (let r = 0; r < rows; r++) {
+      const base = y0 + r * 6 + 6;
+      this.add.image(x0 * S, (base - 12) * S, key, 'r' + r).setOrigin(0).setScale(S).setDepth(base * S);
+    }
+  }
+
+  // Rừng kín mọi chỗ không đi được. Cây sát lối đi là sprite riêng (để che/được che đúng),
+  // cây ở xa vẽ gộp vào một ảnh cho nhẹ máy.
+  forest() {
+    const M = this.M, keys = M.trees, R = (a, b) => ART.hash(a, b, this.seed + 77), pts = [];
+    for (const [x0, y0, x1, y1] of M.open) {
+      for (let x = x0 - 8; x <= x1 + 8; x += 16) pts.push([x, y0 - 8], [x, y1 + 10]);
+      for (let y = y0; y <= y1 + 10; y += 14) pts.push([x0 - 10, y], [x1 + 10, y]);
+    }
+    for (let y = -4, k = 0; y < MH + 60; y += 15) for (let x = -10; x < MW + 24; x += 19, k++) pts.push([x + (R(k, 1) - 0.5) * 10, y + (R(k, 2) - 0.5) * 8]);
+    // Tán cây cao ~60px: cây phía nam một khoảng trống phải lùi xuống, nếu không sẽ che mất lối đi
+    const southBand = (x, y) => M.open.some(([x0, , x1, y1]) => x > x0 - 18 && x < x1 + 18 && y > y1 && y < y1 + 54);
+    const list = [], hedge = M.hedge || ['bush0', 'bush1', 'bush2'];
+    pts.forEach(([x, y], i) => {
+      x = Math.round(x); y = Math.round(y);
+      if (this.openDist(x, y) < 7) return;
+      const ks = southBand(x, y) ? hedge : keys;           // trong dải sát mép nam chỉ trồng bụi thấp
+      list.push([x, y, ks[(R(i, 3) * ks.length) | 0]]);
+    });
+    // mép dưới: hàng bụi thấp làm rào
+    for (const [x0, , x1, y1] of M.open) for (let x = x0 - 6, j = 0; x <= x1 + 6; x += 12, j++) {
+      const y = y1 + 7;
+      if (this.openDist(x, y) >= 5) list.push([x, y, hedge[(R(x, y1) * hedge.length) | 0]]);
+    }
+    list.sort((a, b) => a[1] - b[1]);
+    const near = (x, y) => M.open.some(([x0, y0, x1, y1]) => x > x0 - 34 && x < x1 + 34 && y > y0 - 12 && y < y1 + 72);
+    const fk = 'forest' + this.li, bake = !this.textures.exists(fk);
+    let c, cx;
+    if (bake) { c = document.createElement('canvas'); c.width = MW; c.height = MH; cx = c.getContext('2d'); cx.imageSmoothingEnabled = false; }
+    for (const [x, y, key] of list) {
+      if (near(x, y)) this.place(key, x, y, { sway: /tree|pine/.test(key) });
+      else if (bake) { const [ax, ay] = this.anchor(key); cx.drawImage(this.textures.get(key).getSourceImage(), x - ax, y - ay); }
+    }
+    if (bake) addTex(this, fk, c);
+    this.add.image(0, 0, fk).setOrigin(0).setScale(S).setDepth(-5);
+  }
+  // Bụi cây, đá trang trí trên đường đi (không chắn lối)
+  decor() {
+    const M = this.M; if (!M.decor || !M.decor.length) return;
+    const R = (a, b) => ART.hash(a, b, this.seed + 91);
+    const avoid = [M.start, [M.boss.x, M.boss.y], ...M.npcs.map(n => [n[1], n[2]])];
+    if (M.exit) avoid.push([M.exit[0], (M.exit[1] + M.exit[3]) / 2]);
+    for (let i = 0, n = 0; i < 400 && n < 26; i++) {
+      const r = M.open[(R(i, 1) * M.open.length) | 0];
+      const x = Math.round(r[0] + 10 + R(i, 2) * (r[2] - r[0] - 20)), y = Math.round(r[1] + 14 + R(i, 3) * (r[3] - r[1] - 20));
+      if (M.keep && M.keep.some(k => x >= k[0] && x < k[2] && y >= k[1] && y < k[3])) continue;
+      if (avoid.some(([ax, ay]) => Math.hypot(ax - x, ay - y) < 44)) continue;
+      if (!this.areaFree(x, y, 16) || this.inGrass(x, y, 14)) continue;
+      if (![[-20, 0], [20, 0], [0, -16], [0, 16]].every(([dx, dy]) => this.inOpen(x + dx, y + dy))) continue;
+      const key = M.decor[(R(i, 4) * M.decor.length) | 0], big = /tree|pine/.test(key);
+      this.place(key, x, y, { block: big ? [-5, -6, 5, 1] : [-7, -5, 7, 0], r: big ? 16 : 10, sway: big });
+      n++;
+    }
+  }
+
+  npc(key, x, y) {
     const s = this.add.sprite(x * S, y * S, key, idle('d')).setScale(CS).setOrigin(0.5, 62 / 64).setDepth(y * S);
-    s.nx = x; s.ny = y; s.name = name; s.talk = talk;
+    s.nx = x; s.ny = y; s.key = key; s.talk = () => this.talk(key, s);
     this.block(x - 5, y - 4, x + 5, y);
+    this.label(NPC_NAME[key], '#3b6fd8cc').setPosition(x * S, y * S - 82);
     this.time.addEvent({ delay: 2200 + x, loop: true, callback: () => { if (!this.dialog) s.setFrame(idle(DIRS[(Math.random() * 4) | 0])); } });
     return s;
+  }
+
+  makeBoss() {
+    const b = this.M.boss;
+    if (G.beat[this.li]) return this.openExit();
+    let top;
+    if (b.kind === 'king') {
+      const aura = this.add.ellipse(b.x * S, (b.y - 2) * S, 130, 44, 0x9b59ff, 0.4).setDepth(b.y * S - 1);
+      this.tweens.add({ targets: aura, scaleX: 1.3, scaleY: 1.3, alpha: 0.15, yoyo: true, repeat: -1, duration: 900 });
+      this.boss = this.add.sprite(b.x * S, b.y * S, 'skeleton', idle('d')).setScale(2.4).setOrigin(0.5, 62 / 64).setDepth(b.y * S).setTint(0xc89bff);
+      this.bossExtra = [aura];
+      this.time.addEvent({ delay: 2600, loop: true, callback: () => { if (!this.busy && this.boss) this.boss.play('skeleton-slash-d').once('animationcomplete', () => this.boss && this.boss.setFrame(idle('d'))); } });
+      top = b.y * S - 128;
+    } else {
+      const sc = S * 2, h = 16 * sc * 0.85 - ART.monTop(b.kind) * sc;
+      this.boss = this.add.image(b.x * S, b.y * S, 'mon_' + b.kind + '_boss').setScale(sc).setOrigin(0.5, 0.85).setDepth(b.y * S);
+      const crown = this.add.image(b.x * S, b.y * S - h + 6, 'crown').setScale(S).setOrigin(0.5, 1).setDepth(b.y * S + 1);
+      this.tweens.add({ targets: this.boss, scaleY: sc * 0.9, yoyo: true, repeat: -1, duration: 500 });
+      this.tweens.add({ targets: crown, y: crown.y + h * 0.1, yoyo: true, repeat: -1, duration: 500 });
+      this.bossExtra = [crown];
+      top = b.y * S - h - 18;
+    }
+    this.bossLabel = this.label(b.en, '#c0392b').setPosition(b.x * S, top);
+    this.block(b.x - 10, b.y - 8, b.x + 10, b.y);
+  }
+  openExit(announce) {
+    const ex = this.M.exit; if (!ex) return;
+    const y = (ex[1] + ex[3]) / 2;
+    const sg = this.place('sign', ex[0] - 18, y - 16, { block: [-2, -3, 2, 0] });
+    const lb = this.label(`→ Màn ${this.li + 2}: ${LEVELS[this.li + 1].name}`, '#2e7d32').setPosition((ex[0] - 18) * S, (y - 36) * S);
+    if (announce) { [sg, lb].forEach(o => o.setAlpha(0)); this.tweens.add({ targets: [sg, lb], alpha: 1, duration: 600 }); }
   }
 
   // ---- hội thoại ----
@@ -317,68 +391,61 @@ class World extends Phaser.Scene {
     if (d.i >= d.lines.length) { d.box.destroy(); this.dialog = null; this.time.delayedCall(150, () => (this.busy = false)); return; }
     this.showLine();
   }
-  wizardTalk() {
-    const lv = LEVELS[G.level % LEVELS.length];
-    const weak = Object.keys(G.weak).filter(w => G.weak[w] > 0 && lv.words.some(x => x[0] === w));
-    const pool = Phaser.Utils.Array.Shuffle(lv.words.slice());
-    const chosen = [...lv.words.filter(w => weak.includes(w[0])), ...pool].filter((w, i, a) => a.indexOf(w) === i).slice(0, 3);
-    this.openDialog('Thầy Từ Vựng', [
-      `Chào em! Quái vật ở ${lv.name} chỉ sợ ai thuộc từ vựng chủ đề "${lv.sub}". Thầy dạy em vài từ nhé.`,
+  talk(key) {
+    ({ teacher: () => this.teacherTalk(), gardener: () => this.farmerTalk(), blacksmith: () => this.smithTalk(), fisherman: () => this.fisherTalk(), guard: () => this.guardTalk() })[key]();
+  }
+  teacherTalk() {
+    const lv = this.lv, b = this.M.boss;
+    G.hp = maxHp(); this.refreshHud(); save();
+    const weak = lv.words.filter(w => (G.weak[w[0]] || 0) > 0);
+    const chosen = [...shuffle(weak), ...shuffle(lv.words.slice())].filter((w, i, a) => a.indexOf(w) === i).slice(0, 3);
+    this.openDialog(NPC_NAME.teacher, [
+      `Thầy đã hồi đầy máu cho em ♥. Màn ${this.li + 1} học chủ đề "${lv.sub}". Thầy dạy em vài từ nhé.`,
       ...chosen.map(w => ({ text: `"${w[0]}"  nghĩa là  "${w[1]}".\nNghe này: ${w[0]}!`, say: w[0] })),
-      weak.length ? 'Thầy ưu tiên những từ em hay sai. Ôn kỹ rồi đi đánh quái nhé!' : 'Nhớ kỹ nhé! Quay lại gặp thầy bất cứ lúc nào để học thêm.',
+      b.kind === 'king'
+        ? 'Vua Bộ Xương ngồi ở cuối thảm đỏ. Nó hỏi 12 câu khó, trộn kiến thức của cả 5 màn. Cố lên!'
+        : `Quái nhỏ trốn trong bụi cỏ cao. Cuối đường là ${b.en} (${b.vi}) chặn lối ra — phải hạ nó mới qua màn!`,
+      weak.length ? 'Thầy ưu tiên những từ em hay sai. Quay lại gặp thầy để hồi máu và ôn bài nhé!' : 'Quay lại gặp thầy bất cứ lúc nào để hồi máu và học thêm.',
     ]);
   }
   smithTalk() {
     const [, en, vi] = weapon(), nxt = WEAPONS[Math.min(G.plvl, WEAPONS.length - 1)];
-    this.openDialog('Bác thợ rèn', [
+    this.openDialog(NPC_NAME.blacksmith, [
       { text: `Vũ khí của cháu là "${en}" — nghĩa là "${vi}".`, say: en },
       G.plvl < WEAPONS.length ? { text: `Lên cấp ${G.plvl + 1} bác sẽ rèn cho cháu "${nxt[1]}" (${nxt[2]}). Đánh quái để lấy kinh nghiệm nhé!`, say: nxt[1] } : 'Cháu đã có thanh kiếm mạnh nhất rồi!',
       { text: 'Từ vựng của bác: sword = thanh kiếm, shield = cái khiên, hammer = cái búa.', say: 'sword, shield, hammer' },
     ]);
   }
   fisherTalk() {
-    const ph = Phaser.Utils.Array.Shuffle(PHRASES.slice()).slice(0, 2);
-    this.openDialog('Chú ngư dân', [
+    const ph = shuffle(PHRASES.slice()).slice(0, 2);
+    this.openDialog(NPC_NAME.fisherman, [
       'Ngồi câu cá buồn lắm, chú dạy cháu câu giao tiếp cho vui:',
       ...ph.map(([en, vi]) => ({ text: `"${en}"\n= ${vi}`, say: en })),
     ]);
   }
   guardTalk() {
-    this.openDialog('Lính gác', this.monsters.length ? [
-      `Phía đông có ${this.monsters.length} con quái đang lảng vảng. Gặp chúng, trả lời đúng câu hỏi tiếng Anh để đánh!`,
-      'Cuối đường có Bộ Xương canh cổng. Hạ hết quái nhỏ thì nó mới chịu đấu.',
-    ] : ['Quái nhỏ đã hết! Bộ Xương ở cuối đường phía đông đang chờ cháu đấy.']);
+    const b = this.M.boss;
+    this.openDialog(NPC_NAME.guard, G.beat[this.li] ? ['Cháu đã hạ ' + b.en + '! Lối ra ở cuối đường phía đông nam đã mở.'] : [
+      'Đi theo con đường đất về phía đông rồi rẽ xuống phía nam là tới lối ra thị trấn.',
+      `Nhưng ${b.en} (${b.vi}) đang chặn lối ra. Phải đánh bại nó mới sang được Rừng Xanh!`,
+      'Quái nhỏ trốn trong bụi cỏ cao ven đường. Đi vào cỏ là có thể gặp chúng — đánh để lấy kinh nghiệm và lên cấp.',
+    ]);
   }
   farmerTalk() {
-    const lv = LEVELS[G.level % LEVELS.length];
-    const tip = Phaser.Utils.Array.GetRandom(lv.tips);
-    const g = Phaser.Utils.Array.GetRandom(lv.grammar);
-    const sentence = g[0].replace('___', g[1][g[2]]);
-    this.openDialog('Bà làm vườn', [
+    const lv = this.lv, tip = Phaser.Utils.Array.GetRandom(lv.tips), g = Phaser.Utils.Array.GetRandom(lv.grammar);
+    const sentence = g[0].replace('___', g[1][0]);
+    this.openDialog(NPC_NAME.gardener, [
       'Ồ, chàng phiêu lưu! Bà có mẹo ngữ pháp hay lắm:',
       tip,
       { text: `Ví dụ: "${sentence}"`, say: sentence },
-      `Boss ở cuối con đường phía đông. Hạ hết ${this.monsters.length} con quái nhỏ thì nó mới chịu ra mặt.`,
+      'Càng đi xa, câu hỏi càng khó. Nhớ học kỹ ở thị trấn nhé!',
     ]);
   }
 
-  say(t) { this.msg.setText(t).setAlpha(1); this.tweens.killTweensOf(this.msg); this.tweens.add({ targets: this.msg, alpha: 0, delay: 4000, duration: 800 }); }
+  say(t) { this.msg.setText(t).setAlpha(1); this.tweens.killTweensOf(this.msg); this.tweens.add({ targets: this.msg, alpha: 0, delay: 4500, duration: 800 }); }
   refreshHud() {
-    const lv = LEVELS[G.level % LEVELS.length];
-    this.hudText.setText(`Màn ${G.level + 1} · ${lv.name}    Lv ${G.plvl}    HP ${'♥'.repeat(Math.max(0, G.hp))}${'♡'.repeat(Math.max(0, maxHp() - G.hp))}    XP ${G.xp}/${xpNeed()}    Quái còn: ${this.monsters.length}`);
-  }
-
-  wander() {
-    for (const m of this.monsters) {
-      if (Math.random() < 0.35) continue;
-      const nx = m.nx + (Math.random() * 2 - 1) * 16, ny = m.ny + (Math.random() * 2 - 1) * 12;
-      if (Math.hypot(nx - m.hx, ny - m.hy) > 50 || this.solid(nx, ny) || this.solid(nx - 5, ny) || this.solid(nx + 5, ny)) continue;
-      m.nx = nx; m.ny = ny; m.setFlipX(nx < m.x / S);
-      this.tweens.add({ targets: m, x: nx * S, y: ny * S, duration: 700, onUpdate: () => m.setDepth(m.y) });
-    }
-  }
-  canStand(x, y) {
-    return !(this.solid(x - 5, y - 4) || this.solid(x + 5, y - 4) || this.solid(x - 5, y) || this.solid(x + 5, y));
+    this.hudText.setText(`Màn ${this.li + 1}/${MAPS.length} · ${this.lv.name}   Lv ${G.plvl}   HP ${'♥'.repeat(Math.max(0, G.hp))}${'♡'.repeat(Math.max(0, maxHp() - G.hp))}   XP ${G.xp}/${xpNeed()}`);
+    this.goalText.setText(this.boss ? `Mục tiêu: hạ ${this.M.boss.en}` : 'Mục tiêu: đi tới lối ra →');
   }
 
   update(_t, dt) {
@@ -393,14 +460,14 @@ class World extends Phaser.Scene {
     const near = this.npcs.find(n => Math.hypot(n.nx - this.px, n.ny - this.py) < 26);
     this.bubble.setVisible(!!near);
     if (near) {
-      this.bubble.setPosition(near.nx * S, (near.ny - 32) * S);
+      this.bubble.setPosition(near.nx * S, (near.ny - 36) * S);
       if (Phaser.Input.Keyboard.JustDown(k.SPACE) || Phaser.Input.Keyboard.JustDown(k.E)) {
         near.setFrame(idle({ d: 'u', u: 'd', l: 'r', r: 'l' }[this.face]));
         return near.talk();
       }
     }
 
-    let vx = 0, vy = 0;
+    let vx = 0, vy = 0, moved = 0;
     if (k.LEFT.isDown || k.A.isDown) vx -= 1;
     if (k.RIGHT.isDown || k.D.isDown) vx += 1;
     if (k.UP.isDown || k.W.isDown) vy -= 1;
@@ -411,128 +478,222 @@ class World extends Phaser.Scene {
     }
     const len = Math.hypot(vx, vy);
     if (len) {
-      const sp = 72 * dt / 1000 / len;
+      const sp = 72 * Math.min(dt, 50) / 1000 / len, ox = this.px, oy = this.py;
       const nx = this.px + vx * sp, ny = this.py + vy * sp;
       if (this.canStand(nx, this.py)) this.px = nx;
       if (this.canStand(this.px, ny)) this.py = ny;
+      moved = Math.hypot(this.px - ox, this.py - oy);
       this.face = Math.abs(vx) > Math.abs(vy) ? (vx < 0 ? 'l' : 'r') : (vy < 0 ? 'u' : 'd');
       this.player.play('player-walk-' + this.face, true);
     } else { this.player.anims.stop(); this.player.setFrame(idle(this.face)); }
     this.player.setPosition(Math.round(this.px * S), Math.round(this.py * S)).setDepth(this.py * S + 1);
+    this.pLabel.setPosition(this.player.x, this.player.y - 82);
 
-    for (const m of this.monsters) if (Math.hypot(m.x / S - this.px, m.y / S - this.py) < 12) return this.fight(m, false);
-    if (Math.hypot(this.boss.nx - this.px, this.boss.ny - this.py) < 24) {
-      if (this.monsters.length) {
-        if (!this.warned) { this.warned = true; this.say(`BOSS chưa chịu đấu! Hạ nốt ${this.monsters.length} quái nhỏ đã.`); this.time.delayedCall(2500, () => (this.warned = false)); }
-        this.px -= 14;
-      } else this.fight(this.boss, true);
+    // gặp quái ngẫu nhiên trong bụi cỏ
+    if (moved) {
+      if (this.cool > 0) this.cool -= moved;
+      else if (this.M.wild.length && this.inGrass(this.px, this.py)) {
+        this.stepAcc += moved;
+        if (this.stepAcc >= 14) { this.stepAcc = 0; if (Math.random() < 0.14) return this.encounter(); }
+      }
+    }
+    // boss chặn lối ra / lối ra
+    const b = this.M.boss;
+    if (this.boss) {
+      const trig = b.kind === 'king' ? Math.hypot(b.x - this.px, b.y - this.py) < 50 : this.px > b.x - 38;
+      if (trig) return this.fight(b.kind === 'king' ? 'boss' : 'mini', b.kind);
+    } else if (this.M.exit) {
+      const [x0, y0, , y1] = this.M.exit;
+      if (this.px >= x0 - 4 && this.py >= y0 && this.py <= y1) return this.nextMap();
     }
   }
-  fight(mon, isBoss) {
-    this.busy = true; this.target = null; this.cur = mon;
-    this.player.anims.stop();
+  encounter() {
+    this.busy = true; this.target = null;
+    this.player.anims.stop(); this.player.setFrame(idle(this.face));
+    const kind = Phaser.Utils.Array.GetRandom(this.M.wild);
+    const ex = this.add.text(this.player.x, this.player.y - 104, '!', { fontFamily: FONT, fontSize: '42px', fontStyle: 'bold', color: '#ffe14d', stroke: '#1b1b2f', strokeThickness: 7 }).setOrigin(0.5, 1).setDepth(99999);
+    this.tweens.add({ targets: ex, y: ex.y - 14, duration: 150, yoyo: true });
+    this.time.delayedCall(650, () => { ex.destroy(); this.fight('wild', kind); });
+  }
+  fight(mode, kind) {
+    this.busy = true; this.target = null; this.curMode = mode;
+    this.player.anims.stop(); this.player.setFrame(idle(this.face));
+    this.bubble.setVisible(false);
     this.cameras.main.flash(250, 255, 255, 255);
-    this.time.delayedCall(260, () => { this.scene.pause(); this.scene.launch('Battle', { isBoss, level: G.level }); });
+    const name = mode === 'wild' ? KIND[kind][0] : this.M.boss.en, vi = mode === 'wild' ? KIND[kind][1] : this.M.boss.vi;
+    this.time.delayedCall(260, () => { this.scene.pause(); this.scene.launch('Battle', { mode, kind, level: this.li, name, vi }); });
   }
   afterBattle(res) {
-    this.busy = false;
+    this.busy = false; this.cool = 40; this.stepAcc = 0;
     if (res === 'win') {
-      if (this.cur === this.boss) return this.nextLevel();
-      this.monsters = this.monsters.filter(m => m !== this.cur); this.cur.destroy();
-      this.say(this.monsters.length ? 'Hạ được 1 quái! Tiếp tục nào.' : 'Hết quái nhỏ — BOSS đang chờ ở cuối đường phía đông!');
+      if (this.curMode === 'boss') return this.ending();
+      if (this.curMode === 'mini') {
+        const b = this.M.boss, parts = [this.boss, this.bossLabel, ...this.bossExtra];
+        G.beat[this.li] = true; this.boss = null;
+        parts.forEach(p => this.tweens.killTweensOf(p));
+        this.tweens.add({ targets: parts, alpha: 0, duration: 500, onComplete: () => parts.forEach(p => p.destroy()) });
+        this.unblock(b.x - 10, b.y - 8, b.x + 10, b.y);
+        this.openExit(true);
+        this.say(`Đã hạ ${b.en}! Lối ra sang màn ${this.li + 2} đã mở →`);
+      } else this.say('Hạ được quái! Đi tiếp nào.');
     } else if (res === 'lose') {
-      G.hp = maxHp(); this.px = 150; this.py = 236;
-      this.say('Em ngất rồi... nhưng đã hồi đầy HP. Hỏi Thầy Từ Vựng ôn từ rồi thử lại!');
+      G.hp = maxHp(); [this.px, this.py] = this.M.start;
+      this.say('Em ngất rồi... đã quay về đầu màn và hồi đầy HP. Hỏi thầy giáo ôn bài rồi thử lại!');
     }
     this.refreshHud(); save();
   }
-  nextLevel() {
+  nextMap() {
+    this.busy = true; this.player.anims.stop();
+    G.level = this.li + 1; G.hp = maxHp(); save();
+    this.cameras.main.fadeOut(600, 0, 0, 0);
+    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.restart());
+  }
+  ending() {
     this.busy = true;
-    const last = G.level + 1 >= LEVELS.length;
-    const ov = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.75).setDepth(300000).setScrollFactor(0);
-    this.add.text(W / 2, 220, last ? 'HOÀN THÀNH TẤT CẢ CÁC MÀN!' : 'QUA MÀN!', { fontFamily: FONT, fontSize: '54px', fontStyle: 'bold', color: '#f4d03f', stroke: '#000', strokeThickness: 8 }).setOrigin(0.5).setDepth(300001).setScrollFactor(0);
-    const total = G.right + G.wrong;
-    this.add.text(W / 2, 330, `Đúng ${G.right}/${total} câu (${total ? Math.round(G.right * 100 / total) : 0}%)\nNhấn Enter hoặc chạm để tiếp tục`, { fontFamily: FONT, fontSize: '26px', color: '#fff', align: 'center' }).setOrigin(0.5).setDepth(300001).setScrollFactor(0);
-    G.level = last ? 0 : G.level + 1; G.hp = maxHp(); save();
-    const go = () => this.scene.restart();
-    this.time.delayedCall(500, () => { this.input.keyboard.once('keydown-ENTER', go); ov.setInteractive().once('pointerdown', go); });
+    const total = G.right + G.wrong, pct = total ? Math.round(G.right * 100 / total) : 0;
+    const ov = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.8).setDepth(300000).setScrollFactor(0);
+    const z = (o) => o.setOrigin(0.5).setDepth(300001).setScrollFactor(0);
+    z(this.add.text(W / 2, 170, 'CHIẾN THẮNG!', { fontFamily: FONT, fontSize: '64px', fontStyle: 'bold', color: '#f4d03f', stroke: '#000', strokeThickness: 8 }));
+    z(this.add.text(W / 2, 330, `Em đã đánh bại Skeleton King (Vua Bộ Xương)\nvà hoàn thành cả ${MAPS.length} màn!\n\nCấp ${G.plvl} · Vũ khí: ${weapon()[1]} (${weapon()[2]})\nTrả lời đúng ${G.right}/${total} câu (${pct}%)`, { fontFamily: FONT, fontSize: '26px', color: '#fff', align: 'center', lineSpacing: 6 }));
+    z(this.add.text(W / 2, 520, 'Chạm hoặc nhấn Enter để về màn hình chính', { fontFamily: FONT, fontSize: '20px', color: '#9aa5b1' }));
+    speak('Victory! Congratulations!');
+    Object.assign(G, { level: 0, beat: {}, done: (G.done || 0) + 1, hp: maxHp() }); save();
+    const go = () => this.scene.start('Title');
+    this.time.delayedCall(800, () => { this.input.keyboard.once('keydown-ENTER', go); ov.setInteractive().once('pointerdown', go); });
   }
 }
 
 // ---------- Battle ----------
+// Số câu cần trả lời đúng: quái nhỏ 2-4, mini boss 5-9, boss lớn 12. Mỗi câu sai mất 1 HP.
+// Tỉ lệ loại câu theo độ khó: [Anh→Việt, Việt→Anh, gõ chính tả, ngữ pháp, chọn câu đúng]
+const QTYPES = { 1: [4, 4, 1, 1, 0], 2: [3, 3, 2, 2, 0], 3: [2, 2, 3, 2, 1], 4: [1, 2, 3, 3, 2], 5: [0, 1, 3, 3, 3] };
 class Battle extends Phaser.Scene {
   constructor() { super('Battle'); }
   init(d) { this.d = d; }
   create() {
-    const lv = LEVELS[this.d.level % LEVELS.length];
-    this.lv = lv; this.locked = false; this.typed = ''; this.q = null;
-    this.mhpMax = this.d.isBoss ? 6 + this.d.level * 2 : 3 + this.d.level;
-    this.mhp = this.mhpMax;
-    this.add.image(0, 0, 'battlebg').setOrigin(0).setScale(S);
-    if (this.d.isBoss) this.add.rectangle(W / 2, 165, W, 330, 0x5a1030, 0.35);
+    const d = this.d, L = LEVELS[d.level];
+    Object.assign(this, { L, diff: L.diff, used: new Set(), locked: true, typed: '', q: null, btns: [] });
+    this.hits = d.mode === 'wild' ? 2 + Math.floor(this.diff / 2) : d.mode === 'mini' ? 4 + this.diff : 12;
+    this.mhp = this.hits;
+    this.add.image(0, 0, 'battlebg' + d.level).setOrigin(0).setScale(S);
+    if (d.mode === 'mini') this.add.rectangle(W / 2, 165, W, 330, 0x5a1030, 0.3);
+    if (d.mode === 'boss') this.add.rectangle(W / 2, 165, W, 330, 0x2a0a4a, 0.45);
     this.add.rectangle(W / 2, 330, W, H - 330, 0x1b1b2f).setOrigin(0.5, 0);
     this.add.rectangle(W / 2, 330, W, 6, 0xffffff).setOrigin(0.5, 0);
-    if (this.d.isBoss) this.mon = this.add.sprite(W / 2 + 40, 300, 'skeleton', idle('d')).setScale(4.5).setOrigin(0.5, 62 / 64);
-    else {
-      this.mon = this.add.image(W / 2, 285, 'mon_' + lv.monster).setScale(9).setOrigin(0.5, 0.9);
-      this.tweens.add({ targets: this.mon, scaleY: this.mon.scaleY * 0.9, yoyo: true, repeat: -1, duration: 600 });
+    const mx = W / 2 + 40;
+    if (d.mode === 'boss') {
+      const aura = this.add.ellipse(mx, 300, 280, 70, 0x9b59ff, 0.45);
+      this.tweens.add({ targets: aura, scaleX: 1.2, alpha: 0.2, yoyo: true, repeat: -1, duration: 800 });
+      this.mon = this.add.sprite(mx, 305, 'skeleton', idle('d')).setScale(5).setOrigin(0.5, 62 / 64).setTint(0xc89bff);
+    } else {
+      const sc = d.mode === 'mini' ? 13 : 9;
+      this.mon = this.add.image(mx, 290, 'mon_' + d.kind + (d.mode === 'mini' ? '_boss' : '')).setScale(sc).setOrigin(0.5, 0.9);
+      this.tweens.add({ targets: this.mon, scaleY: sc * 0.92, yoyo: true, repeat: -1, duration: 600 });
+      if (d.mode === 'mini') {
+        const h = (14.4 - ART.monTop(d.kind)) * sc, cr = this.add.image(mx, 290 - h + 12, 'crown').setScale(7).setOrigin(0.5, 1);
+        this.tweens.add({ targets: cr, y: cr.y + h * 0.08, yoyo: true, repeat: -1, duration: 600 });
+      }
     }
     this.monX = this.mon.x;
     this.hero = this.add.sprite(150, 345, 'player', idle('u')).setScale(4).setOrigin(0.5, 62 / 64);
     this.add.image(W - 70, 250, swordKey()).setDisplaySize(84, 84);
     this.add.text(W - 16, 270, weapon()[1], { fontFamily: FONT, fontSize: '16px', color: '#fff', stroke: '#000', strokeThickness: 4 }).setOrigin(1, 0);
-    this.add.text(W / 2, 22, this.d.isBoss ? 'BOSS SKELETON' : lv.monster.toUpperCase(), { fontFamily: FONT, fontSize: '24px', fontStyle: 'bold', color: '#fff', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5);
+    const tag = d.mode === 'wild' ? '' : d.mode === 'mini' ? 'MINI BOSS · ' : 'BOSS · ';
+    this.add.text(W / 2, 22, `${tag}${d.name} · ${d.vi}`, { fontFamily: FONT, fontSize: '24px', fontStyle: 'bold', color: d.mode === 'wild' ? '#fff' : '#ffb0a8', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5);
     this.add.rectangle(W / 2, 56, 304, 22, 0x000000).setStrokeStyle(3, 0xffffff);
     this.hpBar = this.add.rectangle(W / 2 - 150, 56, 300, 16, 0xd9453d).setOrigin(0, 0.5);
+    this.hpTxt = this.add.text(W / 2 + 164, 56, '', { fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#fff', stroke: '#000', strokeThickness: 4 }).setOrigin(0, 0.5);
     this.me = this.add.text(230, 296, '', { fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#fff', stroke: '#000', strokeThickness: 4 });
-    this.add.text(W - 16, 296, `Lv ${G.plvl}  Sát thương ${this.dmg()}`, { fontFamily: FONT, fontSize: '20px', color: '#f4d03f', stroke: '#000', strokeThickness: 4 }).setOrigin(1, 0);
-    this.prompt = this.add.text(W / 2, 360, '', { fontFamily: FONT, fontSize: '30px', fontStyle: 'bold', color: '#fff', align: 'center', wordWrap: { width: 860 } }).setOrigin(0.5, 0);
-    this.sub = this.add.text(W / 2, 425, '', { fontFamily: FONT, fontSize: '22px', color: '#9aa5b1', align: 'center' }).setOrigin(0.5, 0);
-    this.fb = this.add.text(W / 2, 610, '', { fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: '#fff', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5);
-    this.btns = [];
+    this.add.text(W - 16, 296, `Lv ${G.plvl} · Màn ${d.level + 1} · Độ khó ${'★'.repeat(this.diff)}`, { fontFamily: FONT, fontSize: '18px', color: '#f4d03f', stroke: '#000', strokeThickness: 4 }).setOrigin(1, 0);
+    this.prompt = this.add.text(W / 2, 360, '', { fontFamily: FONT, fontSize: '30px', fontStyle: 'bold', color: '#fff', align: 'center', wordWrap: { width: 880 } }).setOrigin(0.5, 0);
+    this.sub = this.add.text(W / 2, 425, '', { fontFamily: FONT, fontSize: '22px', color: '#9aa5b1', align: 'center', wordWrap: { width: 900 } }).setOrigin(0.5, 0);
+    this.fb = this.add.text(W / 2, 615, '', { fontFamily: FONT, fontSize: '24px', fontStyle: 'bold', color: '#fff', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5);
     this.input.keyboard.on('keydown', e => this.onKey(e));
     this.input.keyboard.addCapture('SPACE,UP,DOWN,LEFT,RIGHT,BACKSPACE');
-    this.hud(); this.next();
+    this.hud();
+    // lời mở đầu trận
+    const N = d.name.toUpperCase();
+    const intro = d.mode === 'wild' ? [`A wild ${N} appeared!`, `Một con ${d.vi} hoang dã xuất hiện! Trả lời đúng ${this.hits} câu để hạ nó.`]
+      : d.mode === 'mini' ? [`${N} blocks the way!`, `${d.vi} chặn đường! Trả lời đúng ${this.hits} câu để qua màn.`]
+        : [`${N}: "You shall not pass!"`, `${d.vi}: trả lời đúng ${this.hits} câu khó để chiến thắng!`];
+    this.prompt.setText(intro[0]).setColor('#f4d03f'); this.sub.setText(intro[1]);
+    speak(intro[0]);
+    this.time.delayedCall(1700, () => { this.prompt.setColor('#fff'); this.next(); });
   }
-  dmg() { return 1 + Math.floor(G.plvl / 3); }
   hud() {
     this.me.setText('HP ' + '♥'.repeat(Math.max(0, G.hp)) + '♡'.repeat(Math.max(0, maxHp() - G.hp)));
-    this.hpBar.width = 300 * Math.max(0, this.mhp) / this.mhpMax;
+    this.hpBar.width = 300 * Math.max(0, this.mhp) / this.hits;
+    this.hpTxt.setText(`${Math.max(0, this.mhp)}/${this.hits}`);
   }
-  pickWord() {
-    const pool = [];
-    for (let i = 0; i <= Math.min(this.d.level, LEVELS.length - 1); i++) {
-      LEVELS[i].words.forEach(w => { let wt = i === this.d.level ? 3 : 1; wt += (G.weak[w[0]] || 0) * 3; for (let k = 0; k < wt; k++) pool.push(w); });
+
+  // ---- bộ câu hỏi ----
+  wordPool() {
+    if (this.diff >= 5) return LEVELS.slice(1).flatMap(l => l.words);           // boss: ôn từ nhiều màn
+    if (this.d.level > 0 && Math.random() < 0.15) return LEVELS[this.d.level - 1].words;   // thỉnh thoảng ôn màn trước
+    return this.L.words;
+  }
+  gramPool() { return this.diff >= 5 ? LEVELS.slice(2).flatMap(l => l.grammar) : this.L.grammar; }
+  sentPool() { return this.diff >= 5 ? LEVELS.slice(2).flatMap(l => l.sentences || []) : (this.L.sentences || []); }
+  // Chọn ngẫu nhiên, tránh câu đã hỏi trong trận và các câu vừa hỏi gần đây; từ hay sai được ưu tiên
+  pick(arr, keyOf) {
+    const recent = RECENT.slice(-Math.floor(arr.length * 0.6));
+    let pool = arr.filter(x => !this.used.has(keyOf(x)) && !recent.includes(keyOf(x)));
+    if (!pool.length) pool = arr.filter(x => !this.used.has(keyOf(x)));
+    if (!pool.length) pool = arr;
+    const wts = pool.map(x => 1 + Math.min(4, G.weak[keyOf(x)] || 0) * 1.5);
+    let r = Math.random() * wts.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < pool.length; i++) { r -= wts[i]; if (r <= 0) return pool[i]; }
+    return pool[pool.length - 1];
+  }
+  remember(key) { this.used.add(key); RECENT.push(key); while (RECENT.length > 30) RECENT.shift(); }
+  spellHint(word, h) {
+    const n = word.replace(/ /g, '').length, nw = word.split(' ').length;
+    const cnt = `${n} chữ cái` + (nw > 1 ? `, ${nw} từ` : '');
+    if (h <= 1) return 'Gợi ý: ' + [...word].map((c, i) => (c === ' ' ? ' ' : i % 2 === 0 ? c : '_')).join(' ');
+    if (h === 2) return 'Gợi ý: ' + [...word].map((c, i) => (c === ' ' ? ' ' : i === 0 ? c : '_')).join(' ');
+    if (h === 3) return `Gợi ý: bắt đầu bằng "${word[0]}" · ${cnt}`;
+    return `Gợi ý: ${cnt}`;
+  }
+  makeQuestion() {
+    const wts = QTYPES[this.diff].slice();
+    if (!this.sentPool().length) wts[4] = 0;
+    let r = Math.random() * wts.reduce((a, b) => a + b, 0), t = 0;
+    while (t < 4 && (r >= wts[t] || !wts[t])) { r -= wts[t]; t++; }
+    const hint = this.diff + (this.d.mode === 'wild' ? 0 : 1);       // gặp boss thì gợi ý ít hơn
+    if (t <= 1) {
+      const pool = this.wordPool(), w = this.pick(pool, x => x[0]);
+      const opts = shuffle([w, ...shuffle(pool.filter(x => x[0] !== w[0] && x[1] !== w[1])).slice(0, 3)]);
+      if (t === 0) { speak(w[0]); return { kind: 'choice', text: `"${w[0]}" nghĩa là gì?`, sub: 'Chọn nghĩa tiếng Việt đúng', opts: opts.map(o => o[1]), ans: opts.indexOf(w), say: w[0], key: w[0] }; }
+      return { kind: 'choice', text: `"${w[1]}" trong tiếng Anh là gì?`, sub: 'Chọn từ tiếng Anh đúng', opts: opts.map(o => o[0]), ans: opts.indexOf(w), say: w[0], key: w[0] };
     }
-    return pool[(Math.random() * pool.length) | 0];
+    if (t === 2) {
+      let pool = this.wordPool();
+      const f = pool.filter(w => (this.diff >= 4 ? w[0].length >= 5 : this.diff <= 1 ? w[0].length <= 6 : true));
+      if (f.length >= 4) pool = f;
+      const w = this.pick(pool, x => x[0]);
+      return { kind: 'spell', word: w[0], text: `Gõ tiếng Anh: "${w[1]}"`, sub: this.spellHint(w[0], hint) + '   ·   Enter để đánh', say: w[0], key: w[0] };
+    }
+    if (t === 3) {
+      const g = this.pick(this.gramPool(), x => 'g:' + x[0]);
+      const opts = shuffle(g[1].map((s, i) => ({ s, ok: i === 0 })));
+      return { kind: 'choice', text: g[0], sub: 'Chọn từ điền vào chỗ trống', opts: opts.map(o => o.s), ans: opts.findIndex(o => o.ok), say: g[0].replace('___', g[1][0]), key: 'g:' + g[0] };
+    }
+    const s = this.pick(this.sentPool(), x => 's:' + x[0]);
+    const opts = shuffle(s.map((x, i) => ({ x, ok: i === 0 })));
+    return { kind: 'choice', text: 'Câu nào ĐÚNG ngữ pháp?', sub: 'Chỉ có 1 câu đúng', opts: opts.map(o => o.x), ans: opts.findIndex(o => o.ok), say: s[0], key: 's:' + s[0] };
   }
-  allWords() { return LEVELS.slice(0, this.d.level + 1).flatMap(l => l.words); }
-  distract(list, correct, n) { return Phaser.Utils.Array.Shuffle(list.filter(x => x !== correct)).slice(0, n); }
   next() {
     this.locked = false; this.typed = ''; this.fb.setText('');
     this.btns.forEach(b => b.destroy()); this.btns = [];
-    const roll = Math.random();
-    if (roll < 0.28) {
-      const w = this.pickWord(), opts = Phaser.Utils.Array.Shuffle([w, ...this.distract(this.allWords(), w, 3)]);
-      this.q = { kind: 'choice', word: w[0], text: `"${w[0]}" nghĩa là gì?`, sub: 'Chọn nghĩa tiếng Việt đúng', opts: opts.map(o => o[1]), ans: opts.indexOf(w), say: w[0], key: w[0] };
-      speak(w[0]);
-    } else if (roll < 0.52) {
-      const w = this.pickWord(), opts = Phaser.Utils.Array.Shuffle([w, ...this.distract(this.allWords(), w, 3)]);
-      this.q = { kind: 'choice', word: w[0], text: `"${w[1]}" tiếng Anh là gì?`, sub: 'Chọn từ tiếng Anh đúng', opts: opts.map(o => o[0]), ans: opts.indexOf(w), say: w[0], key: w[0] };
-    } else if (roll < 0.78) {
-      const w = this.pickWord();
-      this.q = { kind: 'spell', word: w[0], text: `Gõ từ tiếng Anh: "${w[1]}"`, sub: `Gợi ý: ${w[0][0]}${w[0].slice(1).replace(/[^ ]/g, ' _').trim()}   (${w[0].replace(' ', '').length} chữ cái)   Enter để đánh`, say: w[0], key: w[0] };
-    } else {
-      const g = Phaser.Utils.Array.GetRandom(this.lv.grammar);
-      const opts = Phaser.Utils.Array.Shuffle(g[1].map((t, i) => ({ t, ok: i === g[2] })));
-      this.q = { kind: 'choice', text: g[0], sub: 'Chọn từ điền vào chỗ trống', opts: opts.map(o => o.t), ans: opts.findIndex(o => o.ok), say: g[0].replace('___', g[1][g[2]]), key: g[0] };
-    }
-    this.prompt.setText(this.q.text); this.sub.setText(this.q.sub);
-    if (this.q.kind === 'choice') {
-      this.q.opts.forEach((t, i) => {
-        const x = 260 + (i % 2) * 440, y = 485 + Math.floor(i / 2) * 78;
-        const r = this.add.rectangle(x, y, 420, 64, 0x3b6fd8).setStrokeStyle(4, 0xffffff).setInteractive({ useHandCursor: true });
-        const tx = this.add.text(x, y, `${i + 1}. ${t}`, { fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
+    const q = this.q = this.makeQuestion();
+    this.remember(q.key);
+    const tall = q.kind === 'choice' && q.opts.some(o => o.length > 18);
+    this.prompt.setY(tall ? 346 : 360).setText(q.text); this.sub.setY(tall ? 398 : 425).setText(q.sub);
+    if (q.kind === 'choice') {
+      q.opts.forEach((t, i) => {
+        const x = tall ? W / 2 : 260 + (i % 2) * 440, y = tall ? 452 + i * 42 : 485 + Math.floor(i / 2) * 78;
+        const r = this.add.rectangle(x, y, tall ? 900 : 420, tall ? 38 : 64, 0x3b6fd8).setStrokeStyle(tall ? 3 : 4, 0xffffff).setInteractive({ useHandCursor: true });
+        const tx = this.add.text(x, y, `${i + 1}. ${t}`, { fontFamily: FONT, fontSize: tall ? '20px' : '26px', fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
         r.on('pointerover', () => !this.locked && r.setFillStyle(0x5a8cf0)); r.on('pointerout', () => r.setFillStyle(0x3b6fd8));
         r.on('pointerdown', () => this.answer(i));
         this.btns.push(r, tx);
@@ -540,8 +701,8 @@ class Battle extends Phaser.Scene {
     } else {
       this.box = this.add.rectangle(W / 2, 510, 560, 70, 0x000000).setStrokeStyle(4, 0xf4d03f);
       this.boxT = this.add.text(W / 2, 510, '|', { fontFamily: 'monospace', fontSize: '38px', fontStyle: 'bold', color: '#f4d03f' }).setOrigin(0.5);
-      this.add.text(W / 2, 562, 'Điện thoại: chạm vào ô để hiện bàn phím', { fontFamily: FONT, fontSize: '16px', color: '#9aa5b1' }).setOrigin(0.5).setName('hint');
-      this.btns.push(this.box, this.boxT, this.children.getByName('hint'));
+      const hint = this.add.text(W / 2, 562, 'Điện thoại: chạm vào ô để hiện bàn phím', { fontFamily: FONT, fontSize: '16px', color: '#9aa5b1' }).setOrigin(0.5);
+      this.btns.push(this.box, this.boxT, hint);
       this.showInput();
     }
   }
@@ -568,7 +729,7 @@ class Battle extends Phaser.Scene {
     this.inputEl.blur(); this.inputEl.remove(); this.inputEl = null;
   }
   onKey(e) {
-    if (this.locked || (this.inputEl && document.activeElement === this.inputEl)) return;
+    if (this.locked || !this.q || (this.inputEl && document.activeElement === this.inputEl)) return;
     if (this.q.kind === 'choice') {
       const n = parseInt(e.key, 10); if (n >= 1 && n <= 4) this.answer(n - 1);
     } else {
@@ -581,30 +742,30 @@ class Battle extends Phaser.Scene {
   answer(i) {
     if (this.locked) return; this.locked = true;
     this.hideInput();
-    const q = this.q;
-    const ok = q.kind === 'choice' ? i === q.ans : this.typed.trim().toLowerCase() === q.word.toLowerCase();
+    const q = this.q, norm = (s) => s.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[’]/g, "'");
+    const ok = q.kind === 'choice' ? i === q.ans : norm(this.typed) === norm(q.word);
     if (ok) {
       G.right++; if (G.weak[q.key]) G.weak[q.key] = Math.max(0, G.weak[q.key] - 1);
-      this.mhp -= this.dmg(); this.hud();
-      this.fb.setText(`✔ Chính xác! -${this.dmg()}`).setColor('#7CFC7C');
+      this.mhp--; this.hud();
+      this.fb.setText('✔ Chính xác!').setColor('#7CFC7C');
       this.hero.play('player-slash-u').once('animationcomplete', () => this.hero.setFrame(idle('u')));
       const sw = this.add.image(this.hero.x + 30, this.hero.y - 120, swordKey()).setDisplaySize(70, 70);
       this.tweens.add({ targets: sw, x: this.monX, y: this.mon.y - 90, angle: 540, duration: 320, onComplete: () => sw.destroy() });
       this.tweens.add({ targets: this.mon, x: this.monX + 18, yoyo: true, repeat: 3, duration: 50, delay: 300 });
       this.mon.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
-      this.time.delayedCall(180, () => { this.mon.clearTint(); this.mon.setTintMode(Phaser.TintModes.MULTIPLY); });
+      this.time.delayedCall(180, () => { this.mon.setTintMode(Phaser.TintModes.MULTIPLY); if (this.d.mode === 'boss') this.mon.setTint(0xc89bff); else this.mon.clearTint(); });
     } else {
       G.wrong++; G.weak[q.key] = (G.weak[q.key] || 0) + 1; G.hp--; this.hud();
       const right = q.kind === 'choice' ? q.opts[q.ans] : q.word;
       this.fb.setText(`✘ Sai rồi! Đáp án: ${right}`).setColor('#ff7b7b');
-      if (this.d.isBoss) this.mon.play('skeleton-slash-d').once('animationcomplete', () => this.mon.setFrame(idle('d')));
+      if (this.d.mode === 'boss') this.mon.play('skeleton-slash-d').once('animationcomplete', () => this.mon.setFrame(idle('d')));
       else this.tweens.add({ targets: this.mon, y: this.mon.y + 20, yoyo: true, duration: 100 });
       this.hero.setTint(0xff6060); this.time.delayedCall(300, () => this.hero.clearTint());
       this.cameras.main.shake(250, 0.012);
     }
     speak(q.say);
     save();
-    this.time.delayedCall(ok ? 900 : 1800, () => this.after());
+    this.time.delayedCall(ok ? 900 : 2000, () => this.after());
   }
   after() {
     if (this.mhp <= 0) return this.end('win');
@@ -612,7 +773,7 @@ class Battle extends Phaser.Scene {
     this.next();
   }
   end(res) {
-    const xp = this.d.isBoss ? 8 + this.d.level * 3 : 3;
+    const d = this.d, xp = d.mode === 'boss' ? 30 : d.mode === 'mini' ? 8 + d.level * 3 : 3 + d.level;
     let t = res === 'win' ? `Thắng! +${xp} XP` : 'Em đã ngã xuống...';
     if (res === 'win') {
       G.xp += xp;
@@ -621,7 +782,7 @@ class Battle extends Phaser.Scene {
         const w = weapon(); t += `\nLên cấp ${G.plvl}! Vũ khí mới: ${w[1]} (${w[2]})`;
         this.time.delayedCall(500, () => speak(w[1]));
       }
-      G.hp = Math.min(maxHp(), G.hp + 1);
+      G.hp = d.mode === 'mini' ? maxHp() : Math.min(maxHp(), G.hp + 1);
       this.tweens.add({ targets: this.mon, alpha: 0, scaleX: 0, duration: 400 });
     }
     save();
