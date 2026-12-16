@@ -540,13 +540,35 @@ class Battle extends Phaser.Scene {
     } else {
       this.box = this.add.rectangle(W / 2, 510, 560, 70, 0x000000).setStrokeStyle(4, 0xf4d03f);
       this.boxT = this.add.text(W / 2, 510, '|', { fontFamily: 'monospace', fontSize: '38px', fontStyle: 'bold', color: '#f4d03f' }).setOrigin(0.5);
-      const inp = this.add.text(W / 2, 568, '[ chạm đây nếu dùng điện thoại ]', { fontFamily: FONT, fontSize: '16px', color: '#9aa5b1' }).setOrigin(0.5).setInteractive();
-      inp.on('pointerdown', () => { const v = window.prompt('Gõ từ tiếng Anh:'); if (v != null) { this.typed = v; this.answer(); } });
-      this.btns.push(this.box, this.boxT, inp);
+      this.add.text(W / 2, 562, 'Điện thoại: chạm vào ô để hiện bàn phím', { fontFamily: FONT, fontSize: '16px', color: '#9aa5b1' }).setOrigin(0.5).setName('hint');
+      this.btns.push(this.box, this.boxT, this.children.getByName('hint'));
+      this.showInput();
     }
   }
+  // Ô nhập HTML trong suốt đặt đè lên ô chữ: chạm vào là điện thoại hiện bàn phím
+  showInput() {
+    this.hideInput();
+    const el = document.createElement('input');
+    Object.assign(el, { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, enterKeyHint: 'go' });
+    el.setAttribute('autocorrect', 'off');
+    el.style.cssText = 'position:fixed;opacity:0.01;font-size:16px;border:0;background:transparent;color:transparent;caret-color:transparent;z-index:10';
+    const place = () => {
+      const r = this.game.canvas.getBoundingClientRect(), k = r.width / W;
+      Object.assign(el.style, { left: r.left + (W / 2 - 280) * k + 'px', top: r.top + (510 - 35) * k + 'px', width: 560 * k + 'px', height: 70 * k + 'px' });
+    };
+    place(); window.addEventListener('resize', place);
+    el.addEventListener('input', () => { this.typed = el.value.slice(0, 24); this.boxT.setText(this.typed + '|'); });
+    el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); this.answer(); } });
+    document.body.appendChild(el);
+    this.inputEl = el; this.inputPlace = place;
+  }
+  hideInput() {
+    if (!this.inputEl) return;
+    window.removeEventListener('resize', this.inputPlace);
+    this.inputEl.blur(); this.inputEl.remove(); this.inputEl = null;
+  }
   onKey(e) {
-    if (this.locked) return;
+    if (this.locked || (this.inputEl && document.activeElement === this.inputEl)) return;
     if (this.q.kind === 'choice') {
       const n = parseInt(e.key, 10); if (n >= 1 && n <= 4) this.answer(n - 1);
     } else {
@@ -558,6 +580,7 @@ class Battle extends Phaser.Scene {
   }
   answer(i) {
     if (this.locked) return; this.locked = true;
+    this.hideInput();
     const q = this.q;
     const ok = q.kind === 'choice' ? i === q.ans : this.typed.trim().toLowerCase() === q.word.toLowerCase();
     if (ok) {
@@ -604,7 +627,7 @@ class Battle extends Phaser.Scene {
     save();
     this.btns.forEach(b => b.destroy());
     this.prompt.setText(t).setColor(res === 'win' ? '#f4d03f' : '#ff7b7b').setY(370); this.sub.setY(500).setText('Nhấn Enter hoặc chạm để tiếp tục'); this.fb.setText('');
-    const go = () => { this.input.keyboard.removeAllListeners(); this.scene.stop(); this.scene.resume('World', res); };
+    const go = () => { this.hideInput(); this.input.keyboard.removeAllListeners(); this.scene.stop(); this.scene.resume('World', res); };
     this.time.delayedCall(400, () => { this.input.keyboard.once('keydown-ENTER', go); this.input.once('pointerdown', go); });
   }
 }
