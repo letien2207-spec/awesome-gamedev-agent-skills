@@ -568,6 +568,7 @@ class World extends Phaser.Scene {
 // ---------- Battle ----------
 // Số câu cần trả lời đúng: quái nhỏ 2-4, mini boss 5-9, boss lớn 12. Mỗi câu sai mất 1 HP.
 // Tỉ lệ loại câu theo độ khó: [Anh→Việt, Việt→Anh, gõ chính tả, ngữ pháp, chọn câu đúng]
+const HAND = [14, -66];          // vị trí bàn tay (so với chân) của nhân vật quay phải, tỉ lệ x4
 const QTYPES = { 1: [4, 4, 1, 1, 0], 2: [3, 3, 2, 2, 0], 3: [2, 2, 3, 2, 1], 4: [1, 2, 3, 3, 2], 5: [0, 1, 3, 3, 3] };
 class Battle extends Phaser.Scene {
   constructor() { super('Battle'); }
@@ -606,6 +607,9 @@ class Battle extends Phaser.Scene {
     // anh hùng bước vào trận từ bên trái
     this.hero = this.add.sprite(-80, FY, 'player', idle('r')).setScale(4).setOrigin(0.5, 62 / 64).play('player-walk-r');
     this.tweens.add({ targets: this.hero, x: this.heroX, duration: 700, onComplete: () => { this.hero.anims.stop(); this.hero.setFrame(idle('r')); } });
+    // kiếm đang trang bị luôn cầm trên tay khi chờ trả lời
+    this.held = this.add.image(-80, FY, swordKey()).setDisplaySize(76, 76).setOrigin(0.15, 0.85).setAngle(-8);
+    this.tweens.add({ targets: this.held, angle: -14, yoyo: true, repeat: -1, duration: 900, ease: 'Sine.InOut' });
     if (d.mode === 'wild') { this.mon.setScale(0); this.tweens.add({ targets: this.mon, scaleX: 8, scaleY: 8, duration: 350, delay: 300, ease: 'Back.Out', onComplete: this.monIdle }); }
     else { this.mon.setAlpha(0); this.tweens.add({ targets: this.mon, alpha: 1, duration: 600, delay: 200 }); if (this.monIdle) this.monIdle(); }
     // ---- bảng thông tin: anh hùng trái trên, quái phải trên ----
@@ -638,6 +642,7 @@ class Battle extends Phaser.Scene {
   }
   update() {
     this.heroShadow.x = this.hero.x;
+    this.held.setPosition(this.hero.x + HAND[0], this.hero.y + HAND[1]);
     this.monShadow.x = this.mon.x;
     if (this.aura) this.aura.x = this.mon.x;
     if (this.crownImg) this.crownImg.setPosition(this.mon.x, this.mon.y - this.crownOff * (this.mon.scaleY / this.mon.scaleX)).setAlpha(this.mon.alpha);
@@ -799,7 +804,7 @@ class Battle extends Phaser.Scene {
     this.floatText(tx, 150, power ? 'POWER SLASH!' : 'Slash!', power ? '#ffe14d' : '#ffffff', power ? 30 : 24);
     h.play('player-walk-r', true);
     this.tweens.add({ targets: h, x: tx, duration: 200, onComplete: () => {
-      h.play('player-slash-r');
+      h.play('player-slash-r'); this.held.setVisible(false);
       const px = h.x + 30, py = h.y - 76, R = power ? 120 : 90;
       const sw = this.add.image(px, py, swordKey()).setDisplaySize(power ? 110 : 84, power ? 110 : 84).setOrigin(0.15, 0.85).setAngle(-95).setDepth(30);
       this.tweens.add({ targets: sw, angle: 80, duration: 170, onComplete: () => this.tweens.add({ targets: sw, alpha: 0, duration: 120, onComplete: () => sw.destroy() }) });
@@ -811,7 +816,7 @@ class Battle extends Phaser.Scene {
       this.time.delayedCall(110, () => this.hitMonster(power));
       h.once('animationcomplete', () => {
         h.play('player-walk-l');
-        this.tweens.add({ targets: h, x: this.heroX, duration: 260, onComplete: () => { h.anims.stop(); h.setFrame(idle('r')); } });
+        this.tweens.add({ targets: h, x: this.heroX, duration: 260, onComplete: () => { h.anims.stop(); h.setFrame(idle('r')); this.held.setVisible(true); } });
       });
     } });
   }
@@ -867,6 +872,7 @@ class Battle extends Phaser.Scene {
       this.tweens.add({ targets: this.hero, y: this.hero.y - 40, yoyo: true, repeat: 1, duration: 180, delay: 300 });
     } else {
       this.tweens.add({ targets: this.hero, angle: -90, alpha: 0.6, y: this.hero.y - 10, duration: 500 });
+      this.held.setVisible(false);
     }
     save();
     this.btns.forEach(b => b.destroy());
