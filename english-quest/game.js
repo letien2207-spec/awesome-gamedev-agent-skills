@@ -134,17 +134,23 @@ class World extends Phaser.Scene {
     this.seed = 11 + G.level * 31;
 
     // --- mặt đất ---
-    const road = { pts: [[0, 272], [200, 270], [380, 262], [560, 292], [760, 300], [1024, 296]], w: 11 };
+    // Bố cục theo trục: đường chính chạy ngang, lối đá chạy dọc từ cửa nhà xuống đường
+    const ROAD_Y = 294;
     this.groundSpec = {
       seed: 3,
-      roads: [road],
-      cobbles: [
-        { pts: [[140, 181], [140, 220], [180, 252], [230, 266]], w: 6 },
-        { pts: [[300, 181], [296, 226], [282, 262]], w: 6 },
-        { pts: [[222, 121], [226, 160], [242, 196], [246, 264]], w: 5 },
+      roads: [{ pts: [[0, ROAD_Y], [MW, ROAD_Y]], w: 11 }],
+      cobbles: [],
+      flags: [
+        { a: [140, 182], b: [140, ROAD_Y - 8], w: 11 },
+        { a: [300, 182], b: [300, ROAD_Y - 8], w: 11 },
+        { a: [222, 122], b: [222, ROAD_Y - 8], w: 11 },
+        { a: [470, 196], b: [470, ROAD_Y - 8], w: 11 },
+        { a: [150, 252], b: [290, 252], w: 9 },
       ],
-      dirt: [[470, 182, 34], [930, 300, 26]],
-      ponds: [[205, 205, 17, 10], [760, 560, 34, 20]],
+      dirt: [],
+      dirtRects: [[440, 166, 500, 196, 8], [905, 276, 990, 314, 8]],
+      ponds: [],
+      pondRects: [[164, 194, 206, 222], [728, 540, 800, 584]],
       plots: [[520, 196, 84, 48]],
     };
     if (!this.textures.exists('ground')) {
@@ -159,9 +165,9 @@ class World extends Phaser.Scene {
       if (this.mask[(cy * CELL + 4) * MW + cx * CELL + 4] === 3) this.blocked[cy * GW + cx] = 1;
 
     // --- làng ---
-    const HB = { block: [-30, -18, 30, -8], r: 48 };
+    const HB = { block: [-28, -24, 28, -7], r: 48 };
     for (const [key, hx, hy] of [['house_thatch', 140, 178], ['house_tile', 300, 178], ['house_slate', 222, 118]]) {
-      this.place(key, hx, hy, HB); this.block(hx + 30, hy - 24, hx + 46, hy - 8);    // tường hông chiều sâu
+      this.place(key, hx, hy, HB);
     }
     this.place('wm_body', 470, 170, { block: [-17, -18, 17, 0], r: 34 });
     this.blades = this.add.image(470 * S, 96 * S, 'wm_blades').setScale(S).setDepth(171 * S);
@@ -172,7 +178,7 @@ class World extends Phaser.Scene {
     for (let r = 0; r < 6; r++) for (let c = 0; c < 7; c++)
       this.place(r % 2 ? 'crop_p' : 'crop_c', 528 + c * 12, 206 + r * 8, { r: 0 });
     this.objs.push([560, 220, 60], [220, 220, 30]);
-    ['bush0', 'bush1'].forEach((b, i) => this.place(b, 100 + i * 100, 196, { block: [-9, -6, 9, 0], r: 12 }));
+    [['bush0', 100, 196], ['bush1', 258, 204], ['bush2', 184, 160]].forEach(([b, bx, by]) => this.place(b, bx, by, { block: [-9, -6, 9, 0], r: 12 }));
     this.place('bush0', 250, 150, { block: [-9, -6, 9, 0], r: 12 });
 
     // --- cây: viền rừng + rải rác, mùa thay đổi theo màn ---
@@ -206,7 +212,7 @@ class World extends Phaser.Scene {
       this.npc('teacher', 438, 206, 'Thầy Từ Vựng', () => this.wizardTalk()),
       this.npc('gardener', 500, 230, 'Bà làm vườn', () => this.farmerTalk()),
       this.npc('blacksmith', 340, 206, 'Bác thợ rèn', () => this.smithTalk()),
-      this.npc('fisherman', 226, 221, 'Chú ngư dân', () => this.fisherTalk()),
+      this.npc('fisherman', 186, 236, 'Chú ngư dân', () => this.fisherTalk()),
       this.npc('guard', 628, 280, 'Lính gác', () => this.guardTalk()),
     ];
     this.bubble = this.add.text(0, 0, 'Space', { fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#1b1b2f', backgroundColor: '#ffffff', padding: { x: 6, y: 2 } }).setOrigin(0.5).setDepth(99999).setVisible(false);
