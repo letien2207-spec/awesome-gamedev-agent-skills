@@ -1,7 +1,7 @@
 /* Dữ liệu 5 màn. Toạ độ là pixel gốc trên map 1024x768.
    open:   các hình chữ nhật đi được — mọi chỗ khác là rừng (cây tự mọc kín)
    ground: thông số vẽ mặt đất (ART.ground); patches = bụi cỏ cao có quái
-   boss:   mini boss chặn lối ra (kind = loại quái) hoặc boss lớn (kind 'king')
+   boss:   mini boss chặn lối ra (kind = loại quái) hoặc boss lớn (kind 'king'); lv = cấp tối thiểu để được thách đấu
    exit:   lối ra sang màn sau, mở khi hạ boss */
 const MAPS = [
   // ---------- Màn 1: Thị trấn ----------
@@ -24,7 +24,7 @@ const MAPS = [
     start: [150, 236],
     npcs: [['teacher', 438, 206], ['gardener', 500, 230], ['blacksmith', 340, 206], ['fisherman', 186, 236], ['guard', 640, 276]],
     wild: ['slime'],
-    boss: { kind: 'slime', x: 940, y: 600, en: 'King Slime', vi: 'Vua Slime' },
+    boss: { kind: 'slime', x: 940, y: 600, en: 'King Slime', vi: 'Vua Slime', lv: 2 },
     exit: [1000, 560, 1024, 640],
     keep: [[20, 50, 660, 335]],          // không rải cây trang trí trong làng
     decor: ['bush0', 'bush1', 'rock0', 'tree_g1', 'tree_a0'],
@@ -57,7 +57,7 @@ const MAPS = [
     start: [20, 140],
     npcs: [['teacher', 80, 112]],
     wild: ['slime', 'mushroom', 'bat'],
-    boss: { kind: 'mushroom', x: 950, y: 200, en: 'Mushroom King', vi: 'Vua Nấm' },
+    boss: { kind: 'mushroom', x: 950, y: 200, en: 'Mushroom King', vi: 'Vua Nấm', lv: 4 },
     exit: [1000, 150, 1024, 250],
     decor: ['bush0', 'bush1', 'bush2', 'rock0', 'tree_g0', 'tree_o1'],
   },
@@ -76,7 +76,7 @@ const MAPS = [
     start: [20, 620],
     npcs: [['teacher', 36, 586]],
     wild: ['slime', 'bat', 'ghost'],
-    boss: { kind: 'ghost', x: 950, y: 120, en: 'Ghost King', vi: 'Vua Ma' },
+    boss: { kind: 'ghost', x: 950, y: 120, en: 'Ghost King', vi: 'Vua Ma', lv: 6 },
     exit: [1000, 60, 1024, 180],
     decor: ['bush0', 'bush2', 'rock0', 'rock1'],
   },
@@ -95,7 +95,7 @@ const MAPS = [
     start: [20, 380],
     npcs: [['teacher', 60, 346]],
     wild: ['golem', 'bat', 'ghost'],
-    boss: { kind: 'golem', x: 950, y: 640, en: 'Golem King', vi: 'Vua Người Đá' },
+    boss: { kind: 'golem', x: 950, y: 640, en: 'Golem King', vi: 'Vua Người Đá', lv: 8 },
     exit: [1000, 580, 1024, 700],
     decor: ['boulder0', 'boulder1', 'rock0', 'rock1', 'pine1'],
   },
@@ -113,7 +113,7 @@ const MAPS = [
     start: [20, 385],
     npcs: [['teacher', 44, 350]],
     wild: [],
-    boss: { kind: 'king', x: 512, y: 226, en: 'Skeleton King', vi: 'Vua Bộ Xương' },
+    boss: { kind: 'king', x: 512, y: 226, en: 'Skeleton King', vi: 'Vua Bộ Xương', lv: 8 },
     exit: null,
     decor: [],
     build(sc) {

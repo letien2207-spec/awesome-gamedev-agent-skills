@@ -145,7 +145,7 @@ class World extends Phaser.Scene {
     const li = Math.max(0, Math.min(G.level, MAPS.length - 1));
     G.level = li;
     const M = MAPS[li], lv = LEVELS[li];
-    Object.assign(this, { li, M, lv, objs: [], blocked: new Uint8Array(GW * GH), seed: 11 + li * 31, busy: false, dialog: null, target: null, stepAcc: 0, cool: 30, boss: null, crown: null });
+    Object.assign(this, { li, M, lv, objs: [], blocked: new Uint8Array(GW * GH), seed: 11 + li * 31, busy: false, dialog: null, target: null, stepAcc: 0, cool: 30, boss: null, crown: null, warnAt: 0, readyTold: false });
 
     // --- mặt đất (vẽ một lần rồi giữ trong cache) ---
     const gk = 'ground' + li;
@@ -207,7 +207,7 @@ class World extends Phaser.Scene {
     const b = this.M.boss;
     this.time.delayedCall(2500, () => this.say(b.kind === 'king'
       ? 'Vua Bộ Xương đang chờ ở cuối thảm đỏ. Câu hỏi ở đây khó nhất — tổng hợp cả 5 màn!'
-      : `Đi theo đường mòn. Quái nhỏ trốn trong bụi cỏ cao. Hạ ${b.en} ở cuối đường để qua màn!`));
+      : `Đi theo đường mòn, vào bụi cỏ đánh quái để lên Lv ${b.lv}, rồi hạ ${b.en} ở cuối đường để qua màn!`));
   }
 
   // ---- tiện ích map ----
@@ -358,7 +358,7 @@ class World extends Phaser.Scene {
       this.bossExtra = [crown];
       top = b.y * S - h - 18;
     }
-    this.bossLabel = this.label(b.en, '#c0392b').setPosition(b.x * S, top);
+    this.bossLabel = this.label(`${b.en} · Lv ${b.lv}`, '#c0392b').setPosition(b.x * S, top);
     this.block(b.x - 10, b.y - 8, b.x + 10, b.y);
   }
   openExit(announce) {
@@ -406,7 +406,7 @@ class World extends Phaser.Scene {
       ...chosen.map(w => ({ text: `"${w[0]}"  nghĩa là  "${w[1]}".\nNghe này: ${w[0]}!`, say: w[0] })),
       b.kind === 'king'
         ? 'Vua Bộ Xương ngồi ở cuối thảm đỏ. Nó hỏi 12 câu khó, trộn kiến thức của cả 5 màn. Cố lên!'
-        : `Quái nhỏ trốn trong bụi cỏ cao. Cuối đường là ${b.en} (${b.vi}) chặn lối ra — phải hạ nó mới qua màn!`,
+        : `Cuối đường là ${b.en} (${b.vi}) chặn lối ra. Nó chỉ chịu đấu khi em đạt Lv ${b.lv} — hãy vào bụi cỏ đánh quái nhỏ để lên cấp!`,
       weak.length ? 'Thầy ưu tiên những từ em hay sai. Quay lại gặp thầy để hồi máu và ôn bài nhé!' : 'Quay lại gặp thầy bất cứ lúc nào để hồi máu và học thêm.',
     ]);
   }
@@ -429,7 +429,7 @@ class World extends Phaser.Scene {
     const b = this.M.boss;
     this.openDialog(NPC_NAME.guard, G.beat[this.li] ? ['Cháu đã hạ ' + b.en + '! Lối ra ở cuối đường phía đông nam đã mở.'] : [
       'Đi theo con đường đất về phía đông rồi rẽ xuống phía nam là tới lối ra thị trấn.',
-      `Nhưng ${b.en} (${b.vi}) đang chặn lối ra. Phải đánh bại nó mới sang được Rừng Xanh!`,
+      `Nhưng ${b.en} (${b.vi}) đang chặn lối ra. Phải đạt Lv ${b.lv} và đánh bại nó mới sang được Rừng Xanh!`,
       'Quái nhỏ trốn trong bụi cỏ cao ven đường. Đi vào cỏ là có thể gặp chúng — đánh để lấy kinh nghiệm và lên cấp.',
     ]);
   }
@@ -447,7 +447,9 @@ class World extends Phaser.Scene {
   say(t) { this.msg.setText(t).setAlpha(1); this.tweens.killTweensOf(this.msg); this.tweens.add({ targets: this.msg, alpha: 0, delay: 4500, duration: 800 }); }
   refreshHud() {
     this.hudText.setText(`Màn ${this.li + 1}/${MAPS.length} · ${this.lv.name}   Lv ${G.plvl}   HP ${'♥'.repeat(Math.max(0, G.hp))}${'♡'.repeat(Math.max(0, maxHp() - G.hp))}   XP ${G.xp}/${xpNeed()}`);
-    this.goalText.setText(this.boss ? `Mục tiêu: hạ ${this.M.boss.en}` : 'Mục tiêu: đi tới lối ra →');
+    const b = this.M.boss;
+    this.goalText.setText(!this.boss ? 'Mục tiêu: đi tới lối ra →'
+      : G.plvl < b.lv ? `Mục tiêu: đạt Lv ${b.lv} (đánh quái trong cỏ)` : `Mục tiêu: hạ ${b.en}`);
   }
 
   update(_t, dt) {
@@ -503,10 +505,29 @@ class World extends Phaser.Scene {
     const b = this.M.boss;
     if (this.boss) {
       const trig = b.kind === 'king' ? Math.hypot(b.x - this.px, b.y - this.py) < 50 : this.px > b.x - 38;
+      if (trig && G.plvl < b.lv) return this.tooWeak();
       if (trig) return this.fight(b.kind === 'king' ? 'boss' : 'mini', b.kind);
     } else if (this.M.exit) {
       const [x0, y0, , y1] = this.M.exit;
       if (this.px >= x0 - 4 && this.py >= y0 && this.py <= y1) return this.nextMap();
+    }
+  }
+  // Chưa đủ cấp: boss đẩy người chơi lùi lại
+  tooWeak() {
+    const b = this.M.boss;
+    let dx = this.px - b.x, dy = this.py - b.y, d = Math.hypot(dx, dy) || 1;
+    if (b.kind !== 'king') { dx = -1; dy = 0; d = 1; }
+    for (let r = 64; r <= 140; r += 4) {
+      const nx = b.x + dx / d * r, ny = b.y + dy / d * r;
+      if (this.canStand(nx, ny)) { this.px = nx; this.py = ny; break; }
+    }
+    this.target = null;
+    this.cameras.main.shake(160, 0.006);
+    const now = this.time.now;
+    if (!this.warnAt || now - this.warnAt > 2500) {
+      this.warnAt = now;
+      this.say(`${b.en}: "Too weak!" — Em cần đạt Lv ${b.lv} mới được thách đấu (hiện Lv ${G.plvl}). Vào bụi cỏ đánh quái nhỏ để lên cấp!`);
+      speak('Too weak!');
     }
   }
   encounter() {
@@ -537,7 +558,11 @@ class World extends Phaser.Scene {
         this.unblock(b.x - 10, b.y - 8, b.x + 10, b.y);
         this.openExit(true);
         this.say(`Đã hạ ${b.en}! Lối ra sang màn ${this.li + 2} đã mở →`);
-      } else this.say('Hạ được quái! Đi tiếp nào.');
+      } else {
+        const b = this.M.boss;
+        if (this.boss && G.plvl >= b.lv && !this.readyTold) { this.readyTold = true; this.say(`Đã đạt Lv ${G.plvl}! Giờ em đủ sức thách đấu ${b.en} ở cuối đường.`); }
+        else this.say(this.boss && G.plvl < b.lv ? `Hạ được quái! Cần Lv ${b.lv} để đấu ${b.en} (hiện Lv ${G.plvl}).` : 'Hạ được quái! Đi tiếp nào.');
+      }
     } else if (res === 'lose') {
       G.hp = maxHp(); [this.px, this.py] = this.M.start;
       this.say('Em ngất rồi... đã quay về đầu màn và hồi đầy HP. Hỏi thầy giáo ôn bài rồi thử lại!');
