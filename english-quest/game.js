@@ -70,7 +70,9 @@ class Boot extends Phaser.Scene {
     add('bush0', A.bush(C.leaf, 1)); add('bush1', A.bush(C.leaf, 2)); add('bush2', A.bush(C.olive, 3));
     add('rock0', A.rock(1)); add('rock1', A.rock(2));
     add('crop_c', A.crop(C.cabbage, 1)); add('crop_p', A.crop(C.plum, 2));
-    add('house', A.house(1));
+    add('house_thatch', A.house({ roof: 'thatch', wall: 'timber', seed: 1 }));
+    add('house_tile', A.house({ roof: 'tile', wall: 'plank', seed: 2 }));
+    add('house_slate', A.house({ roof: 'slate', wall: 'stone', seed: 3 }));
     add('wm_body', A.windmillBody()); add('wm_blades', A.windmillBlades());
     add('fence_h', A.fence(false)); add('fence_v', A.fence(true));
     add('well', A.well());
@@ -137,8 +139,9 @@ class World extends Phaser.Scene {
       seed: 3,
       roads: [road],
       cobbles: [
-        { pts: [[140, 178], [140, 220], [180, 252], [230, 266]], w: 6 },
-        { pts: [[300, 178], [296, 226], [282, 262]], w: 6 },
+        { pts: [[140, 181], [140, 220], [180, 252], [230, 266]], w: 6 },
+        { pts: [[300, 181], [296, 226], [282, 262]], w: 6 },
+        { pts: [[222, 121], [226, 160], [242, 196], [246, 264]], w: 5 },
       ],
       dirt: [[470, 182, 34], [930, 300, 26]],
       ponds: [[205, 205, 17, 10], [760, 560, 34, 20]],
@@ -156,8 +159,10 @@ class World extends Phaser.Scene {
       if (this.mask[(cy * CELL + 4) * MW + cx * CELL + 4] === 3) this.blocked[cy * GW + cx] = 1;
 
     // --- làng ---
-    this.place('house', 140, 178, { block: [-32, -38, 32, -4], r: 48 });
-    this.place('house', 300, 178, { block: [-32, -38, 32, -4], r: 48 });
+    const HB = { block: [-30, -18, 30, -8], r: 48 };
+    for (const [key, hx, hy] of [['house_thatch', 140, 178], ['house_tile', 300, 178], ['house_slate', 222, 118]]) {
+      this.place(key, hx, hy, HB); this.block(hx + 30, hy - 24, hx + 46, hy - 8);    // tường hông chiều sâu
+    }
     this.place('wm_body', 470, 170, { block: [-17, -18, 17, 0], r: 34 });
     this.blades = this.add.image(470 * S, 96 * S, 'wm_blades').setScale(S).setDepth(171 * S);
     this.tweens.add({ targets: this.blades, angle: 360, duration: 9000, repeat: -1 });
@@ -201,7 +206,7 @@ class World extends Phaser.Scene {
       this.npc('teacher', 438, 206, 'Thầy Từ Vựng', () => this.wizardTalk()),
       this.npc('gardener', 500, 230, 'Bà làm vườn', () => this.farmerTalk()),
       this.npc('blacksmith', 340, 206, 'Bác thợ rèn', () => this.smithTalk()),
-      this.npc('fisherman', 232, 214, 'Chú ngư dân', () => this.fisherTalk()),
+      this.npc('fisherman', 226, 221, 'Chú ngư dân', () => this.fisherTalk()),
       this.npc('guard', 628, 280, 'Lính gác', () => this.guardTalk()),
     ];
     this.bubble = this.add.text(0, 0, 'Space', { fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#1b1b2f', backgroundColor: '#ffffff', padding: { x: 6, y: 2 } }).setOrigin(0.5).setDepth(99999).setVisible(false);
@@ -267,7 +272,8 @@ class World extends Phaser.Scene {
   place(key, x, y, o = {}) {
     const tex = this.textures.get(key).getSourceImage();
     const footY = { house: 84, wm_body: 102, well: 22, fence_h: 13, fence_v: 16 }[key] ?? (key.startsWith('tree') ? 60 : key.startsWith('pine') ? 53 : tex.height - 2);
-    const img = this.add.image(x * S, y * S, key).setScale(S).setOrigin(0.5, footY / tex.height).setDepth(y * S);
+    const ox = tex.ax !== undefined ? tex.ax / tex.width : 0.5, oy = tex.ay !== undefined ? tex.ay / tex.height : footY / tex.height;
+    const img = this.add.image(x * S, y * S, key).setScale(S).setOrigin(ox, oy).setDepth(y * S);
     if (o.block) this.block(x + o.block[0], y + o.block[1], x + o.block[2], y + o.block[3]);
     if (o.r) this.objs.push([x, y, o.r]);
     if (o.sway && ART.hash(x, y, 5) < 0.5) this.tweens.add({ targets: img, scaleX: S * 1.015, yoyo: true, repeat: -1, duration: 1500 + (x % 7) * 120 });

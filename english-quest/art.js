@@ -144,54 +144,156 @@ const ART = (() => {
     return c;
   }
 
-  // ---- Nhà mái tranh 80x88 ----
-  function house(seed = 1) {
-    const [c, x] = cv(80, 88);
-    // ống khói (sau mái)
-    for (let j = 0; j < 20; j++) for (let i = 0; i < 9; i++) P(x, pick(C.stone, (i < 2 ? 0.25 : i > 6 ? 0.3 : 0.6) + (hash(i, j >> 1, 3) - 0.5) * 0.3), 56 + i, 2 + j);
-    P(x, C.stone[0], 55, 1, 11, 2);
-    // tường
-    for (let j = 50; j < 84; j++) for (let i = 8; i < 72; i++) {
-      let v = 0.62 + dith(i, j) * 0.15 + (hash(i, j, 4) - 0.5) * 0.12;
-      if (j < 54) v -= 0.5; // bóng dưới mái
-      P(x, pick(C.wall, v), i, j);
+  // ---- Nhà 2.5D (chiếu xiên: thấy mặt trước, tường hông phải, đầu hồi, mái 2 lớp) ----
+  const ROOFS = {
+    thatch: ['#4c2d16', '#774a23', '#a26a32', '#cc984e', '#ecc77d'],
+    tile: ['#4e1a14', '#7d2a1f', '#a83f2b', '#cf5f43', '#ec8a66'],
+    slate: ['#1d283a', '#2c3d5c', '#435a82', '#6680aa', '#9cb2d4'],
+  };
+  function shade(hexc, f) {
+    const n = parseInt(hexc.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    const t = (v) => Math.max(0, Math.min(255, Math.round(f < 1 ? v * f : v + (255 - v) * (f - 1))));
+    return '#' + ((1 << 24) | (t(r) << 16) | (t(g) << 8) | t(b)).toString(16).slice(1);
+  }
+  function inPoly(px, py, pts) {
+    let ins = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) ins = !ins;
     }
-    // nền đá
-    for (let j = 78; j < 84; j++) for (let i = 6; i < 74; i++) {
-      const cell = ((i + (j > 80 ? 3 : 0)) / 6 | 0);
-      const edge = (i + (j > 80 ? 3 : 0)) % 6 === 0 || j === 80;
-      P(x, edge ? C.stone[0] : pick(C.stone, 0.45 + hash(cell, j > 80, 5) * 0.35), i, j);
-    }
-    // khung gỗ
-    for (const bx of [8, 26, 52, 70]) for (let j = 54; j < 78; j++) { P(x, C.timber[0], bx, j); P(x, C.timber[1], bx + 1, j); }
-    for (let i = 8; i < 72; i++) { P(x, C.timber[0], i, 66); P(x, C.timber[1], i, 65); }
-    // cửa sổ
-    for (const wx of [13, 57]) {
-      P(x, C.timber[0], wx - 1, 55, 12, 12); P(x, '#f3ead6', wx, 56, 10, 10);
-      P(x, '#2f5f92', wx + 1, 57, 8, 8); P(x, '#4f88c0', wx + 1, 57, 3, 3); P(x, '#a8d6f5', wx + 2, 58, 1, 1);
-      P(x, '#f3ead6', wx + 4, 57, 1, 8); P(x, '#f3ead6', wx + 1, 60, 8, 1);
-      P(x, '#7a4a2a', wx - 1, 67, 12, 2); // bậu cửa
-      for (let k = 0; k < 5; k++) P(x, k % 2 ? '#f26b6b' : '#ffd25c', wx + k * 2, 66);
-    }
-    // cửa
-    P(x, C.timber[0], 34, 61, 12, 19);
-    for (let j = 62; j < 80; j++) for (let i = 35; i < 45; i++) P(x, (i - 35) % 3 === 0 ? '#5a361d' : (i < 38 ? '#9c6438' : '#80502c'), i, j);
-    P(x, '#f4d03f', 43, 71); P(x, C.stone[2], 32, 80, 16, 3); P(x, C.stone[3], 32, 80, 16, 1);
-    // mái tranh (hình thang)
-    for (let j = 10; j < 54; j++) {
-      const t = (j - 10) / 44, l = Math.round(22 - t * 22), r = Math.round(58 + t * 22);
-      for (let i = l; i < r; i++) {
-        const row = (j - 10) % 6, band = (j - 10) / 6 | 0;
-        let v = row === 5 ? 0.18 : row === 0 ? 0.72 : 0.5;
-        const h = hash(i >> 1, band, 7 + seed);
-        if (h < 0.18) v -= 0.18; else if (h > 0.85) v += 0.18;
-        v += (1 - (i - l) / (r - l)) * 0.12 - 0.06 + dith(i, j) * 0.12;
-        if (j < 13) v = 0.1 + hash(i, j, 8) * 0.25; // nóc
-        if (j > 51) v = 0.08;                       // mép mái
-        P(x, pick(C.thatch, v), i, j);
+    return ins;
+  }
+  function poly(x, pts, fn) {
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    for (let Y = Math.floor(Math.min(...ys)); Y <= Math.ceil(Math.max(...ys)); Y++)
+      for (let X = Math.floor(Math.min(...xs)); X <= Math.ceil(Math.max(...xs)); X++)
+        if (inPoly(X + 0.5, Y + 0.5, pts)) { const col = fn(X, Y); if (col) P(x, col, X, Y); }
+  }
+  function line(x, [x0, y0], [x1, y1], col) {
+    const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) | 0;
+    for (let i = 0; i <= n; i++) P(x, col, Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n));
+  }
+
+  // opts: { roof: 'thatch'|'tile'|'slate', wall: 'timber'|'plank'|'stone', seed }
+  function house(opts = {}) {
+    const roof = ROOFS[opts.roof || 'thatch'], wallKind = opts.wall || 'timber', seed = opts.seed || 1;
+    const Wd = 60, D = 36, KX = 0.5, KY = -0.5, Hh = 30, R = 24, OV = 4;
+    const cw = 108, ch = 96, ox = 8, oy = 88;               // ox,oy: góc dưới-trái tường trước
+    const [c, x] = cv(cw, ch);
+    const dx = D * KX, dy = D * KY;                          // vector chiều sâu (18, -18)
+    const wallPal = wallKind === 'stone' ? C.stone.slice(1) : wallKind === 'plank' ? ['#6e4426', '#8a5a33', '#a8743f', '#c48d52'] : C.wall;
+
+    // màu tường theo vị trí (u: 0..1 ngang, h: 0..1 cao), side = tường hông
+    const wallCol = (u, hgt, X, Y, side) => {
+      let v;
+      if (wallKind === 'plank') {
+        const row = Math.floor(hgt * 10), edge = (hgt * 10) % 1 < 0.14;
+        v = edge ? 0.05 : 0.45 + hash(Math.floor(u * 6 + (row % 2) * 0.5), row, seed) * 0.4;
+      } else if (wallKind === 'stone') {
+        const row = Math.floor(hgt * 7), off = (row % 2) * 0.5, col = Math.floor(u * 7 + off);
+        const eu = (u * 7 + off) % 1, eh = (hgt * 7) % 1;
+        v = eu < 0.1 || eh < 0.15 ? 0.02 : 0.3 + hash(col, row, seed) * 0.5 + (eh > 0.8 ? 0.2 : 0);
+      } else v = 0.6 + dith(X, Y) * 0.18 + (hash(X, Y, seed) - 0.5) * 0.1;
+      const col = pick(wallPal, v);
+      return side ? shade(col, 0.72) : col;
+    };
+    const timber = (u, hgt, side) => wallKind === 'timber' && (u < 0.04 || u > 0.96 || Math.abs(u - 0.5) < 0.03 || Math.abs(hgt - 0.55) < 0.04 || (side && Math.abs(u - 0.5) < 0.05)) ? (side ? '#3a2515' : '#563621') : null;
+
+    // 2) tường hông phải
+    const sw = [[ox + Wd, oy], [ox + Wd + dx, oy + dy], [ox + Wd + dx, oy + dy - Hh], [ox + Wd, oy - Hh]];
+    poly(x, sw, (X, Y) => {
+      const s = (X - ox - Wd) / dx, base = oy + s * dy, hgt = (base - Y) / Hh;
+      if (hgt < 0.12) return pick(C.stone, 0.15 + hash(X >> 2, Y >> 1, 3) * 0.3);           // móng đá
+      if (s > 0.36 && s < 0.66 && hgt > 0.4 && hgt < 0.78) {                                  // cửa sổ hông
+        if (s < 0.40 || s > 0.62 || hgt < 0.44 || hgt > 0.74) return '#4a2e1a';
+        return Math.abs(s - 0.51) < 0.03 ? '#4a2e1a' : (hgt > 0.62 ? '#3f6f9e' : '#25476e');
       }
+      return timber(s, hgt, true) || wallCol(s, hgt, X, Y, true);
+    });
+    // 3) đầu hồi tam giác
+    const A = [ox + Wd + dx / 2, oy - Hh + dy / 2 - R];
+    poly(x, [[ox + Wd, oy - Hh], [ox + Wd + dx, oy + dy - Hh], A], (X, Y) => {
+      const s = (X - ox - Wd) / dx, hgt = (oy + s * dy - Y) / Hh;
+      if (Math.abs(s - 0.5) < 0.06) return '#3a2515';
+      return wallCol(s, hgt, X, Y, true);
+    });
+    // lỗ thông gió trên đầu hồi
+    P(x, '#2a1a10', Math.round(A[0]) - 1, Math.round(A[1]) + 9, 3, 3);
+
+    // 4) tường trước
+    poly(x, [[ox, oy], [ox + Wd, oy], [ox + Wd, oy - Hh], [ox, oy - Hh]], (X, Y) => {
+      const u = (X - ox) / Wd, hgt = (oy - Y) / Hh;
+      if (hgt < 0.12) {                                                                         // móng đá
+        const bx = Math.floor((X - ox + (Y % 4 < 2 ? 0 : 3)) / 6);
+        return (X - ox + (Y % 4 < 2 ? 0 : 3)) % 6 === 0 || Y === oy - 2 ? C.stone[0] : pick(C.stone, 0.4 + hash(bx, Y >> 1, 4) * 0.4);
+      }
+      if (hgt > 0.86) return shade(wallCol(u, hgt, X, Y, false), 0.62);                        // bóng mái hắt xuống
+      return timber(u, hgt, false) || wallCol(u, hgt, X, Y, false);
+    });
+    // cửa sổ trước có cánh chớp + bậu hoa
+    for (const wx of [ox + 7, ox + Wd - 19]) {
+      const wy = oy - 22;
+      P(x, '#3a2515', wx - 1, wy - 1, 14, 12); P(x, '#f3ead6', wx, wy, 12, 10);
+      P(x, '#25476e', wx + 1, wy + 1, 10, 8); P(x, '#3f6f9e', wx + 1, wy + 1, 10, 3); P(x, '#a8d6f5', wx + 2, wy + 2, 2, 1);
+      P(x, '#f3ead6', wx + 5, wy + 1, 1, 8); P(x, '#f3ead6', wx + 1, wy + 4, 10, 1);
+      P(x, '#2f6b3a', wx - 4, wy, 3, 10); P(x, '#2f6b3a', wx + 13, wy, 3, 10);               // cánh chớp
+      P(x, '#3f8a4a', wx - 4, wy, 1, 10); P(x, '#3f8a4a', wx + 13, wy, 1, 10);
+      P(x, '#6e4426', wx - 2, wy + 10, 16, 3); P(x, '#8a5a33', wx - 2, wy + 10, 16, 1);
+      for (let k = 0; k < 7; k++) { P(x, k % 2 ? '#f26b6b' : '#ffd25c', wx - 1 + k * 2, wy + 9); P(x, '#3f8a3a', wx + k * 2, wy + 9); }
     }
-    outline(x, 80, 88);
+    // cửa chính có khung, mái hiên nhỏ, bậc đá, đèn lồng
+    const dxr = ox + Wd / 2 - 6, dyb = oy - 3;
+    P(x, '#3a2515', dxr - 2, dyb - 20, 16, 21);
+    for (let Y = dyb - 18; Y < dyb; Y++) for (let X = dxr; X < dxr + 12; X++) {
+      if (Y < dyb - 15 && (X === dxr || X === dxr + 11)) continue;
+      P(x, (X - dxr) % 4 === 0 ? '#5a361d' : (X < dxr + 5 ? '#9c6438' : '#80502c'), X, Y);
+    }
+    P(x, '#f4d03f', dxr + 9, dyb - 9, 1, 2);
+    P(x, roof[1], dxr - 4, dyb - 23, 20, 2); P(x, roof[3], dxr - 4, dyb - 24, 20, 1);          // mái hiên
+    P(x, C.stone[2], dxr - 3, dyb + 1, 18, 3); P(x, C.stone[4], dxr - 3, dyb + 1, 18, 1); P(x, C.stone[0], dxr - 3, dyb + 3, 18, 1);
+    P(x, '#2a1a10', dxr + 15, dyb - 17, 1, 3); P(x, '#ffcf5a', dxr + 14, dyb - 14, 3, 3); P(x, '#fff3b0', dxr + 15, dyb - 13, 1, 1);
+
+    // 5) mái: mép trước E1-E2, nóc R1-R2, mép sau B1-B2
+    const E1 = [ox - OV, oy - Hh + 2], E2 = [ox + Wd + OV, oy - Hh + 2];
+    const R1 = [E1[0] + dx / 2, oy - Hh + dy / 2 - R], R2 = [E2[0] + dx / 2, R1[1]];
+    const B2 = [E2[0] + dx, oy - Hh + dy + 1];
+    const roofCol = (v, row, u, X, Y, light) => {
+      let t;
+      const kind = opts.roof || 'thatch';
+      if (kind === 'thatch') {
+        const lr = (v * 7) % 1; t = lr > 0.82 ? 0.15 : lr < 0.2 ? 0.75 : 0.5;
+        const h = hash(Math.floor(u * 40), row, seed + 7); if (h < 0.2) t -= 0.18; else if (h > 0.85) t += 0.15;
+      } else {
+        const n = kind === 'tile' ? 9 : 11, lr = (v * n) % 1, col = Math.floor(u * (kind === 'tile' ? 14 : 18) + (row % 2) * 0.5);
+        const eu = (u * (kind === 'tile' ? 14 : 18) + (row % 2) * 0.5) % 1;
+        t = lr > 0.78 ? 0.12 : eu < 0.08 ? 0.2 : 0.42 + (1 - lr) * 0.25 + (hash(col, row, seed) - 0.5) * 0.15;
+      }
+      return pick(roof, t + light + dith(X, Y) * 0.1);
+    };
+    // mái sau (chỉ lộ một dải ở bên phải)
+    poly(x, [R1, R2, B2, [R1[0] + dx / 2, B2[1]]], (X, Y) => roofCol(0.5, (Y >> 2), (X - R1[0]) / (Wd + 2 * OV), X, Y, -0.22));
+    // mái trước
+    poly(x, [E1, E2, R2, R1], (X, Y) => {
+      const v = (E1[1] - Y) / (E1[1] - R1[1]), u = (X - E1[0] - v * (R1[0] - E1[0])) / (E2[0] - E1[0]);
+      const rows = (opts.roof || 'thatch') === 'thatch' ? 7 : (opts.roof === 'tile' ? 9 : 11);
+      if (v > 0.93) return pick(roof, 0.12 + hash(X, 0, 9) * 0.2);                            // nóc
+      return roofCol(v, Math.floor(v * rows), u, X, Y, (u < 0.1 ? 0.08 : 0) - (u > 0.92 ? 0.1 : 0) + v * 0.05);
+    });
+    // độ dày mép mái trước + mép hồi
+    for (let i = 0; i < 2; i++) line(x, [E1[0], E1[1] + i], [E2[0], E2[1] + i], i ? roof[0] : roof[1]);
+    line(x, E2, R2, roof[0]); line(x, [E2[0] + 1, E2[1]], [R2[0] + 1, R2[1]], roof[1]);
+    line(x, R2, B2, roof[0]);
+    // 6) ống khói (hộp xiên) mọc qua mái
+    const kx0 = ox + Wd - 16, ky0 = R1[1] + 14, kw = 8, kh = 14, kd = 4;
+    poly(x, [[kx0 + kw, ky0], [kx0 + kw + kd, ky0 - kd], [kx0 + kw + kd, ky0 - kd - kh], [kx0 + kw, ky0 - kh]], (X, Y) => pick(C.stone, 0.1 + hash(X, Y >> 1, 5) * 0.25));
+    poly(x, [[kx0, ky0], [kx0 + kw, ky0], [kx0 + kw, ky0 - kh], [kx0, ky0 - kh]], (X, Y) => (Y - ky0) % 3 === 0 ? C.stone[0] : pick(C.stone, 0.4 + hash((X - kx0 + ((Y >> 1) % 2) * 2) >> 2, Y, 6) * 0.4));
+    poly(x, [[kx0, ky0 - kh], [kx0 + kw, ky0 - kh], [kx0 + kw + kd, ky0 - kh - kd], [kx0 + kd, ky0 - kh - kd]], () => '#22201e');
+    outline(x, cw, ch);
+    // bóng đổ xuống đất (bên phải, vẽ sau cùng nằm dưới nhà)
+    x.save(); x.globalCompositeOperation = 'destination-over';
+    poly(x, [[ox + Wd, oy], [ox + Wd + dx, oy + dy], [ox + Wd + dx + 14, oy + dy + 6], [ox + Wd + 14, oy + 6], [ox, oy + 6], [ox, oy]], () => 'rgba(16,40,20,0.35)');
+    x.restore();
+    c.ax = ox + Wd / 2; c.ay = oy;              // điểm neo: giữa chân tường trước
     return c;
   }
 
@@ -415,8 +517,12 @@ const ART = (() => {
       const wob = (vnoise(X, y, 6, sd + 2) - 0.5) * 5;
       for (const r of spec.roads) {
         if (!inBB(r.bb, X, y)) continue;
-        const dist = distLine(X, y, r.pts) - r.w - wob;
-        if (dist < 0) { m = 1; col = dist > -1.5 ? pals.dirt[0] : pk(pals.dirt, 0.25 + vnoise(X, y, 4, sd + 3) * 0.5 + dd * 0.3); }
+        const raw = distLine(X, y, r.pts), dist = raw - r.w - wob;
+        if (dist < 0) {
+          m = 1;
+          const rut = Math.abs(raw - r.w * 0.42 + (vnoise(X, y, 9, sd + 8) - 0.5) * 1.5) < 1.1;
+          col = dist > -1.5 ? pals.dirt[0] : rut ? pals.dirt[1] : pk(pals.dirt, 0.3 + vnoise(X, y, 4, sd + 3) * 0.45 + dd * 0.3);
+        }
         else if (dist < 1.5) col = pals.grass[0];
       }
       for (const [cx, cy, rr] of spec.dirt) {
@@ -435,14 +541,18 @@ const ART = (() => {
         const dist = distLine(X, y, cb.pts) - cb.w - wob * 0.4;
         if (dist < 0) {
           m = 2;
-          const S = 5, gx = Math.floor(X / S), gy = Math.floor(y / S);
-          let d1 = 1e9, d2 = 1e9, best = 0;
+          const S = 7, gx = Math.floor(X / S), gy = Math.floor(y / S);
+          let d1 = 1e9, d2 = 1e9, best = 0, bx = 0, by = 0;
           for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
-            const cx = (gx + ox) * S + hash(gx + ox, gy + oy, 21) * S, cy = (gy + oy) * S + hash(gx + ox, gy + oy, 22) * S;
+            const cx = (gx + ox) * S + 1 + hash(gx + ox, gy + oy, 21) * (S - 2), cy = (gy + oy) * S + 1 + hash(gx + ox, gy + oy, 22) * (S - 2);
             const dq = Math.hypot(X - cx, y - cy);
-            if (dq < d1) { d2 = d1; d1 = dq; best = (gx + ox) * 7919 + (gy + oy); } else if (dq < d2) d2 = dq;
+            if (dq < d1) { d2 = d1; d1 = dq; best = (gx + ox) * 7919 + (gy + oy); bx = cx; by = cy; } else if (dq < d2) d2 = dq;
           }
-          col = d2 - d1 < 1.1 || dist > -1 ? pals.stone[0] : pk(pals.stone, 0.35 + hash(best, 0, 23) * 0.45 + dd * 0.15);
+          const edge = d2 - d1, base = 0.42 + hash(best, 0, 23) * 0.3;
+          const dir = (X - bx) * 0.6 + (y - by) * 0.8;                 // >0: nửa dưới-phải của viên đá
+          if (edge < 1.2 || dist > -1) col = pals.stone[0];
+          else if (edge < 2.4) col = pk(pals.stone, dir > 0 ? base - 0.22 : base + 0.25);
+          else col = pk(pals.stone, base + dd * 0.12 - dir * 0.03);
         }
       }
       for (const [cx, cy, rx, ry] of spec.ponds) {
@@ -458,6 +568,14 @@ const ART = (() => {
       mask[y * w + X] = m;
       const k = (y * w + X) * 4; d[k] = col[0]; d[k + 1] = col[1]; d[k + 2] = col[2]; d[k + 3] = 255;
     }
+    for (let y = h - 1; y >= 2; y--) for (let X = 0; X < w; X++) {
+      const m = mask[y * w + X]; if (m !== 1 && m !== 2) continue;
+      const k = (y * w + X) * 4;
+      const up1 = mask[(y - 1) * w + X] === 0, up2 = mask[(y - 2) * w + X] === 0;
+      const f = up1 ? 0.62 : up2 ? 0.8 : 1;
+      if (f < 1) { d[k] *= f; d[k + 1] *= f; d[k + 2] *= f; }
+      if (y + 1 < h && mask[(y + 1) * w + X] === 0) { const kk = ((y + 1) * w + X) * 4; d[kk] = Math.min(255, d[kk] * 1.18); d[kk + 1] = Math.min(255, d[kk + 1] * 1.18); d[kk + 2] = Math.min(255, d[kk + 2] * 1.1); }
+    }
     x.putImageData(img, 0, 0);
     // bụi cỏ, hoa, sỏi
     const R = (k, s) => hash(k, s, sd + 30);
@@ -467,7 +585,21 @@ const ART = (() => {
         const t = R(k, 3);
         if (t < 0.75) { P(x, C.grass[4], X, y); P(x, C.grass[3], X - 1, y + 1); P(x, C.grass[3], X + 1, y + 1); P(x, C.grass[0], X, y + 2); }
         else if (t < 0.9) { const fc = ['#ffffff', '#ffe066', '#ff8fb1', '#9fd3ff'][R(k, 4) * 4 | 0]; P(x, fc, X, y); P(x, fc, X + 2, y + 1); P(x, '#f4a63a', X + 1, y); }
-      } else if (m === 1 && R(k, 3) < 0.25) { P(x, C.dirt[4], X, y); P(x, C.dirt[0], X, y + 1); }
+      } else if (m === 1 && R(k, 3) < 0.35) {                       // sỏi có bóng
+        const s2 = R(k, 5) < 0.3;
+        P(x, C.stone[3], X, y, s2 ? 2 : 1, 1); P(x, C.stone[1], X, y + 1, s2 ? 2 : 1, 1); P(x, C.dirt[0], X + (s2 ? 2 : 1), y + 1);
+      }
+    }
+    // cỏ mọc lấn mép đường
+    for (let k = 0; k < w * h / 25; k++) {
+      const X = 1 + (R(k, 11) * (w - 2) | 0), y = 3 + (R(k, 12) * (h - 4) | 0);
+      if (mask[y * w + X] !== 0) continue;
+      const below = mask[(y + 2) * w + X], above = mask[(y - 2) * w + X];
+      if (below === 1 || below === 2 || above === 1 || above === 2 || mask[y * w + X + 2] === 1 || mask[y * w + X - 2] === 1) {
+        const tx = X + (R(k, 13) < 0.5 ? -1 : 1);
+        P(x, C.grass[1], tx, y + 1); P(x, C.grass[3], tx, y); P(x, C.grass[4], tx, y - 1);
+        if (R(k, 14) < 0.5) { P(x, C.grass[2], tx + 1, y + 2); P(x, C.grass[3], tx + 1, y + 1); }
+      }
     }
     return { canvas: c, mask };
   }
